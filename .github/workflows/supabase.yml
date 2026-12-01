@@ -24,7 +24,10 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       # a problem with the migrations must not keep the functions from being deployed: it is reported at the end of the job instead
+      # switched off: the Mumbai database was copied by hand and its migration history is empty, so a push would replay every old migration on the live data
+      # (and could undo later security changes). Database changes are applied by hand instead.
       - id: dbpush
+        if: false
         continue-on-error: true
         run: supabase db push
         env:

@@ -424,9 +424,23 @@ object MediaGrab {
     // one file of a post from one mirror; index 0 is the post itself, 1 and up are the pictures and videos of a post with several
     private fun igOne(m: String, kind: String, code: String, index: Int): Pair<Info, Src> {
         // a mirror answers a link bot with the page of the post, or sends the file itself
-        val tail = if (index > 0) "$index" else ""
-        val req = Request.Builder().url("https://$m/$kind/$code/$tail").header("User-Agent", BOT).header("Accept-Language", "en-US,en;q=0.9").build()
-        val (info, src) = still.newCall(req).execute().use { r ->
+        // the mirrors do not agree on how the number of a file is written: "?img_index=2" (kkinstagram) or "/2" (the others); both are tried
+        val urls = if (index > 0) listOf("https://$m/$kind/$code/?img_index=$index", "https://$m/$kind/$code/$index") else listOf("https://$m/$kind/$code/")
+        var lastErr: Exception? = null
+        var got: Pair<Info, Src>? = null
+        for (u in urls) {
+            try { got = igFetch(m, kind, u); break } catch (e: Exception) { lastErr = e }
+        }
+        val (info, src) = got ?: throw (lastErr ?: Fail("no answer"))
+        // an address of the mirror itself is followed to the file behind it
+        val real = if (src.url.contains("//$m/")) runCatching { still.newCall(Request.Builder().url(src.url).header("User-Agent", BOT).build()).execute().use { it.header("Location") } }.getOrNull()?.takeIf { it.startsWith("https://") } ?: src.url else src.url
+        return info to Src(real, src.mime, src.ext)
+    }
+
+    // one address of a mirror: the page of the post, or the file itself
+    private fun igFetch(m: String, kind: String, url: String): Pair<Info, Src> {
+        val req = Request.Builder().url(url).header("User-Agent", BOT).header("Accept-Language", "en-US,en;q=0.9").build()
+        return still.newCall(req).execute().use { r ->
             val loc = r.header("Location")?.let { r.request.url.resolve(it)?.toString() }
             when {
                 r.code in 300..399 && loc != null && loc.startsWith("https://") -> {
@@ -441,9 +455,6 @@ object MediaGrab {
                 else -> throw Fail("answer " + r.code)
             }
         }
-        // an address of the mirror itself is followed to the file behind it
-        val real = if (src.url.contains("//$m/")) runCatching { still.newCall(Request.Builder().url(src.url).header("User-Agent", BOT).build()).execute().use { it.header("Location") } }.getOrNull()?.takeIf { it.startsWith("https://") } ?: src.url else src.url
-        return info to Src(real, src.mime, src.ext)
     }
 
     private fun igResolve(p: Pair<String, String>): List<Pair<Info, Src>> {

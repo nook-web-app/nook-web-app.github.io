@@ -477,7 +477,11 @@ export async function activity(admin: SupabaseClient, owner: string, zen: string
       if (par) return when + ": " + who(p.user_id) + " replied to " + (par.user_id === p.user_id ? "their own" : who(par.user_id) === "someone" ? "someone's" : who(par.user_id) + (who(par.user_id) === "he" ? "'s" : "r own")) + " post " + show(par) + " with " + show(p);
       return when + ": " + who(p.user_id) + " posted " + show(p);
     });
-    const text = lines.join("\n");
+    // who is who is said first, so a post of his own is never taken for a post of the person he is texting
+    const ownerPosts = ((mine.data || []) as P[]).length;
+    const legend = 'In these lines "he" is the person you are texting and "you" is yourself, Zenith. Posts marked "you posted" are YOURS, not his. ' +
+      (ownerPosts === 0 ? "The person you are texting has not posted anything on Nook, so never say that he posted something or mention a post of his. " : "") + "\n";
+    const text = legend + lines.join("\n");
     actCache.set(owner, { at: Date.now(), text });
     return text;
   } catch { return ""; }

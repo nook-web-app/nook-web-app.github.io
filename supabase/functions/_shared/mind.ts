@@ -1,3 +1,4 @@
+// deployed from GitHub to the Mumbai project
 // Zenith's mind: what he remembers, how he feels about the owner, and his private notebook.
 //
 // Everything lives in zenith_docs (only the owner and the server can read it; the app never shows it):

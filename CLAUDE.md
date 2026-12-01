@@ -5,6 +5,8 @@ Nook is a small social app: website (`app.js`, `index.html`, served by GitHub Pa
 Nothing in this file is secret: the repository is public.
 
 ## Rules the owner has set
+- BACKUP: the owner has a backup zip, `nook-backup.zip` (locked with the signing key password), holding the signing key `nook-release.jks`, the build scripts, these notes and a readme.
+  Whenever you need the key (or anything that was lost when the chat or container was reset), FIRST remind the owner that they have this backup and ask them to upload it. Do not search old transcripts for it.
 - Always work on `main`. Never push another branch. (The Stop hook that asks to push `claude/...` is answered with "already on main".)
 - Test before enabling risky things. Ask before anything irreversible (a wipe, a delete).
 - Never move secrets through chat. Secrets are entered by the owner in the Supabase dashboard, or through the credential form.

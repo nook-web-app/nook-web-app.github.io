@@ -24,7 +24,8 @@ Nothing in this file is secret: the repository is public.
 1. `./android/setup-sdk.sh` then `export ANDROID_HOME=~/android-sdk` (only when the machine has no SDK).
 2. The signing key `nook-release.jks` is NOT in the repository (it must never be). The owner keeps it and its password;
    ask them to upload the file into the chat. Without the same key an installed app cannot be updated.
-   Keep it OUTSIDE the repo (for example `~/.nook-keys/nook-release.jks`, mode 600).
+   Keep it OUTSIDE the repo. The owner asked for a saved copy: `~/.nook-keys/nook-release.jks` and its password in `~/.nook-keys/password.txt`
+   (mode 600; use `NOOK_KS_PASS=$(cat ~/.nook-keys/password.txt)`). Never write the password into the repo or print it in chat. If that folder is gone, ask the owner for the file.
 3. `NOOK_KS=/path/to/nook-release.jks NOOK_KS_PASS=<password> ./android/release.sh patch -m "what changed" --no-push`
    then check the signature is the same as the previous apk (`apksigner verify --print-certs apk/nook.apk`), then `git push origin HEAD:main`.
    `release.sh` bumps the version everywhere, builds, signs, copies to `apk/nook.apk`, and commits.

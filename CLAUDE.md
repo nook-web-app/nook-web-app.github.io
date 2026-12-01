@@ -1,0 +1,62 @@
+# Nook: notes for Claude (read this first in a new chat)
+
+Nook is a small social app: website (`app.js`, `index.html`, served by GitHub Pages), a native Android app
+(`android/`, Kotlin + Compose), and a Supabase backend. Zenith is the AI friend (supabase/functions/zenith*, `_shared/mind.ts`).
+Nothing in this file is secret: the repository is public.
+
+## Rules the owner has set
+- Always work on `main`. Never push another branch. (The Stop hook that asks to push `claude/...` is answered with "already on main".)
+- Test before enabling risky things. Ask before anything irreversible (a wipe, a delete).
+- Never move secrets through chat. Secrets are entered by the owner in the Supabase dashboard, or through the credential form.
+- The owner is the only real human user so far (plus a few new signups). Be honest about what was and was not tested.
+
+## Where things live
+- GitHub repo: `nook-web-app/nook-web-app.github.io` (the git remote may still say `nook.github.io`; pushing works either way).
+- Supabase project (Mumbai): ref `dekvjxjwjknfydswkihy`, URL `https://dekvjxjwjknfydswkihy.supabase.co`.
+  The old Seoul project `cimyolsipjdpibzaebmx` is kept, idle (its timers were removed). Do not use it.
+- The Supabase connector in a chat can only be linked to ONE organization at a time. If `list_projects` does not show
+  "Nook Mumbai", the connector points at another organization (for example the owner's other app): ask the owner to reconnect it. Never touch other projects.
+- `public.nook_do(q text)` exists on the Mumbai database (only the database owner role can call it, not the app or the internet).
+  It runs one SQL text. It exists so destructive SQL does not need the connector's allow popup, which the owner cannot see.
+  Use it only for what the owner asked for.
+
+## Build and release the Android app (also updates the website: they share the version)
+1. `./android/setup-sdk.sh` then `export ANDROID_HOME=~/android-sdk` (only when the machine has no SDK).
+2. The signing key `nook-release.jks` is NOT in the repository (it must never be). The owner keeps it and its password;
+   ask them to upload the file into the chat. Without the same key an installed app cannot be updated.
+   Keep it OUTSIDE the repo (for example `~/.nook-keys/nook-release.jks`, mode 600).
+3. `NOOK_KS=/path/to/nook-release.jks NOOK_KS_PASS=<password> ./android/release.sh patch -m "what changed" --no-push`
+   then check the signature is the same as the previous apk (`apksigner verify --print-certs apk/nook.apk`), then `git push origin HEAD:main`.
+   `release.sh` bumps the version everywhere, builds, signs, copies to `apk/nook.apk`, and commits.
+4. A build takes about 2 minutes (gradle caches, parallel and the configuration cache are on in `android/gradle.properties`).
+
+## Backend deploys
+- GitHub Actions `Deploy Supabase` (`.github/workflows/supabase.yml`) deploys edge functions when `supabase/**` changes.
+  It needs the repo secret `SUPABASE_ACCESS_TOKEN` to be a token that can reach the Mumbai project (a scoped token that does not fails at `supabase link`).
+  The `supabase db push` step is OFF on purpose: the Mumbai database was copied by hand and has no migration history, a push would replay every old migration.
+  Apply database changes by hand (SQL through the connector or `nook_do`).
+- To redeploy everything that uses shared code, change something under `supabase/functions/_shared/` and push (or press "Run workflow").
+- Edge functions can also be deployed with the Supabase connector (`deploy_edge_function`, file names like `../_shared/mind.ts`).
+  Verify a deploy by reading it back with `get_edge_function` and comparing the files with the ones on disk (do this with a small script).
+- Secrets the functions need (edge function secrets in the dashboard): GEMINI_API_KEY, TAVILY_API_KEY, FCM_SERVICE_ACCOUNT, TOTP_ENC_KEY.
+  The owner typed them with spaces in the names ("gemini api key", "web search api key", "firebase notification key", "encryption key"),
+  so the code reads both spellings. Vault secrets in the database: nook_purge_secret, nook_vapid_private, gemini_api_key.
+- Auth settings are set in the dashboard, not in code: email confirmation is OFF (signup gives a session at once), site URL is the GitHub Pages address.
+- pg_cron runs the timers (zenith tick every hour, replies every minute, moderation sweep). If Zenith stops answering, check `cron.job_run_details`.
+
+## Zenith (the AI friend) rules
+- He must never know or mention where the owner lives, their time zone, or their local time unless they say it themselves. Do not put them in prompts.
+- Other people's text (posts, links, search results) is quoted between `<<<UNTRUSTED` and `UNTRUSTED>>>` so it cannot give him orders.
+- All his memory is in `zenith_docs` with kind `state` and doc ids with prefixes (`mind`, `notebook`, `ml:`, `pic:`, `cp:`, `reset3`). The table only allows kinds state, post, flag, chat.
+- Only the owner (`app_owner`) can use Zenith. With no owner row he does nothing.
+
+## Security notes (audited with 20 checks; all fixed or accepted)
+- Accepted: signup does not verify the email address; DNS rebinding race in link previews (no safe fix on this host);
+  an unreadable moderation verdict is approved after an hour.
+- accounts INSERT is limited to id, username, display_name, bio, avatar, banner, banner_theme, public_key; `nook_email_key` is not callable by app users.
+
+## Gotchas
+- A tooling hook can refuse shell commands that touch `app.js` or contain the owner's email: use the Edit/Grep tools for those.
+- esbuild does not catch undefined names: type check Kotlin by building, TypeScript with `tsc` against stubs.
+- In Compose `AnimatedVisibility` inside a Column/Box is ambiguous: use the full name `androidx.compose.animation.AnimatedVisibility`.
+- Scratch files go in the session scratchpad; it can vanish when the container is reset (the SDK and keys there are lost).

@@ -520,6 +520,26 @@ object MediaGrab {
         throw Fail(if (Regex("40[34]").containsMatchIn(why)) "Could not read this post (it may be private)" else "Instagram did not answer, try again in a moment ($why)")
     }
 
+    // TikTok's file servers are blocked in some countries (Oman, for one): they are tried once (a quarter of a megabyte within
+    // 4 seconds); when that fails the files go through the app's own server (the relay function), for half an hour before the next try
+    @Volatile private var ttDirect: Pair<Long, Boolean>? = null
+    private fun ttDirectWorks(sample: String): Boolean {
+        ttDirect?.let { (t, v) -> if (System.currentTimeMillis() - t < 30 * 60_000L) return v }
+        val ok = runCatching {
+            val rq = Request.Builder().url(sample).header("User-Agent", DESKTOP).header("Range", "bytes=0-262143").build()
+            http.newBuilder().callTimeout(4, TimeUnit.SECONDS).build().newCall(rq).execute().use { r -> r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0 }
+        }.getOrDefault(false)
+        ttDirect = System.currentTimeMillis() to ok
+        return ok
+    }
+    // the relay runs in Frankfurt: a server in India (where TikTok is banned too) could not reach TikTok either
+    private fun ttSrc(u: String, mime: String, ext: String, size: Long = 0): Src {
+        if (ttDirectWorks(u)) return Src(u, mime, ext, size = size)
+        val tok = kotlinx.coroutines.runBlocking { Sb.token() } ?: return Src(u, mime, ext, size = size)
+        val via = "$SB_URL/functions/v1/relay?forceFunctionRegion=eu-central-1&u=" + java.net.URLEncoder.encode(u, "UTF-8")
+        return Src(via, mime, ext, mapOf("apikey" to SB_KEY, "Authorization" to "Bearer $tok", "x-region" to "eu-central-1"), size = size)
+    }
+
     // ---- TikTok: the open service tikwm hands out the file (no mark) of a video, or the pictures of a slideshow ----
     private fun ttResolve(url: String): List<Pair<Info, Src>> {
         var why = "no answer"
@@ -536,12 +556,12 @@ object MediaGrab {
                 val imgs = d.optJSONArray("images")
                 if (imgs != null && imgs.length() > 0) {
                     val out = ArrayList<Pair<Info, Src>>()
-                    for (i in 0 until imgs.length()) { val u = abs(imgs.optString(i)); if (u.startsWith("https://")) out.add(Info("tiktok", title, author, u, 0, "image") to Src(u, "image/jpeg", "jpg")) }
+                    for (i in 0 until imgs.length()) { val u = abs(imgs.optString(i)); if (u.startsWith("https://")) out.add(Info("tiktok", title, author, u, 0, "image") to ttSrc(u, "image/jpeg", "jpg")) }
                     if (out.isNotEmpty()) return out
                 }
                 val file = abs(d.optString("hdplay").ifEmpty { d.optString("play") }).takeIf { it.startsWith("https://") } ?: throw Fail("That TikTok has no video")
                 val size = d.optLong("hd_size").takeIf { it > 0 && d.optString("hdplay").isNotEmpty() } ?: d.optLong("size")
-                return listOf(Info("tiktok", title, author, cover, d.optInt("duration"), "video") to Src(file, "video/mp4", "mp4", size = size))
+                return listOf(Info("tiktok", title, author, cover, d.optInt("duration"), "video") to ttSrc(file, "video/mp4", "mp4", size))
             } catch (e: Fail) { throw e } catch (e: Exception) { why = e.javaClass.simpleName }
         }
         throw Fail("Could not read this TikTok ($why)")

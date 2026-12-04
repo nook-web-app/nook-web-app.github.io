@@ -7,7 +7,7 @@ the project sends through the Gmail account nook.mailbot (an app password, enter
 
 | Template | File | Subject |
 |---|---|---|
-| Change email address | change-email.html | Confirm your new Nook email |
+| Change email address | change-email.html | Confirm your Nook email change |
 | Reset password | reset-password.html | Reset your Nook password |
 | Password changed (alert) | password-changed.html | Your Nook password was changed |
 | Email address changed (alert) | email-changed.html | Your Nook email was changed |

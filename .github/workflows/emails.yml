@@ -30,7 +30,7 @@ jobs:
             --rawfile change $t/change-email.html --rawfile reset $t/reset-password.html \
             --rawfile pw $t/password-changed.html --rawfile em $t/email-changed.html \
             --rawfile linked $t/signin-linked.html --rawfile removed $t/signin-removed.html \
-            '{mailer_subjects_email_change: "Confirm your new Nook email", mailer_templates_email_change_content: $change,
+            '{mailer_subjects_email_change: "Confirm your Nook email change", mailer_templates_email_change_content: $change,
               mailer_subjects_recovery: "Reset your Nook password", mailer_templates_recovery_content: $reset,
               mailer_subjects_password_changed_notification: "Your Nook password was changed", mailer_templates_password_changed_notification_content: $pw,
               mailer_subjects_email_changed_notification: "Your Nook email was changed", mailer_templates_email_changed_notification_content: $em,

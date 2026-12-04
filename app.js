@@ -31,7 +31,6 @@ const SB_URL = "https://dekvjxjwjknfydswkihy.supabase.co";
 // only the public columns of a profile are read; the moderation flags are not visible to other people
 const ACC_COLS = "id, username, display_name, bio, avatar, banner, banner_theme, public_key, deactivated, handle_changed_at, pinned_post_id, created_at";
 const SB_KEY = "sb_publishable_ElNJuivxIuEblSs6m29qcg_xIipD9FJ";
-const HASH_ERR = /error_code=/.test(location.hash);
 let RECOVERY = false;
 // the app reads the sign in link of a reset email itself, so a stranger's link cannot silently sign somebody in
 // identical reads that are asked for at the same moment (boot starts several parts of the app that each need the same row) share one network call.
@@ -80,6 +79,15 @@ function resetNonceMake() {
 }
 async function takeHashLogin() {
   const raw = location.hash;
+  // a link from an email that did not work (old, used, or opened twice), or a note from the login server: it is said in words, not left in the address
+  if (/(^#|&)(error_description|message)=/.test(raw)) {
+    const p0 = new URLSearchParams(raw.replace(/^#/, ""));
+    const d = p0.get("error_description") || "", note = p0.get("message") || "";
+    history.replaceState(history.state, "", location.pathname + location.search);
+    const say = d ? (/expired|invalid/i.test(d) ? "That email link is old or was already used. Ask for a new one" : "That email link did not work: " + d.slice(0, 120)) : note.slice(0, 160);
+    if (say) setTimeout(() => { try { toast(say); } catch (e) {} }, 1200);
+    return;
+  }
   if (!/access_token=/.test(raw)) return;
   const p = new URLSearchParams(raw.replace(/^#/, ""));
   let rn = "";
@@ -88,7 +96,7 @@ async function takeHashLogin() {
   if (p.get("type") !== "recovery" || !p.get("access_token") || !p.get("refresh_token")) return;
   // fail closed: the link has to carry the nonce made when the reset was asked for on this phone
   if (!mine || !rn || rn.length !== mine.length || (() => { let d = 0; for (let i = 0; i < rn.length; i++) d |= rn.charCodeAt(i) ^ mine.charCodeAt(i); return d !== 0; })()) {
-    setTimeout(() => { try { toast("That link was not requested on this phone, so it was not used. Ask for a new reset link here"); } catch (e) {} }, 800);
+    setTimeout(() => { try { toast("That reset link was asked for on another device or in the app, so it only works there. Open it there, or ask for a new link here"); } catch (e) {} }, 800);
     return;
   }
   if (!sb) { setTimeout(() => { try { toast("Could not check the reset link. Check your connection, or ask for a new link"); } catch (e) {} }, 1500); return; }
@@ -97,7 +105,8 @@ async function takeHashLogin() {
   try { claims = JSON.parse(decodeURIComponent(escape(atob(p.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))))); } catch (e) {}
   if (!claims || claims.iss !== SB_URL + "/auth/v1" || claims.role !== "authenticated" || !claims.sub || !(claims.exp * 1000 > Date.now() - 300000)) { setTimeout(() => { try { toast("That reset link is not valid. Ask for a new one"); } catch (e) {} }, 1500); return; }
   const { error } = await sb.auth.setSession({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token") });
-  if (!error) { RECOVERY = true; try { localStorage.removeItem("nook-reset-asked"); localStorage.removeItem("nook-reset-nonce"); } catch (e) {} }
+  // the reset is remembered until a new password is saved, so closing the page half way opens the new password screen again (not a plain sign in)
+  if (!error) { RECOVERY = true; try { localStorage.removeItem("nook-reset-asked"); localStorage.removeItem("nook-reset-nonce"); localStorage.setItem("nook-reset-open", String(Date.now())); } catch (e) {} }
   else setTimeout(() => { try { toast("Could not check the reset link. Check your connection, or ask for a new link"); } catch (e) {} }, 1500);
 }
 let sbUser = null;
@@ -5175,7 +5184,7 @@ function recoverModal(prefill) {
         const r = await callFn("totp", { action: "reset", ident: id, code: code.value.replace(/\s+/g, ""), redirectTo: location.origin + location.pathname + (rn ? "?rn=" + rn : "") });
         if (!r.ok) { msg.textContent = "Could not send the link. Try again later."; return; }
         close();
-        toast("If that account exists and the code fits, a reset link is on its way");
+        toast("If that account exists, a reset link is on its way. Open it on this device");
       } catch (e) { msg.textContent = "Could not reach the server. Try again later."; }
       finally { m.act.disabled = false; }
     }
@@ -5215,7 +5224,7 @@ function newPasswordModal() {
   const pw = h("input", { class: "in", type: "password", placeholder: "New password", autocomplete: "new-password", "aria-label": "New password" });
   const pw2 = h("input", { class: "in", type: "password", placeholder: "New password again", autocomplete: "new-password", "aria-label": "Repeat new password" });
   const msg = h("p", { class: "note", role: "alert" });
-  const leave = async () => { await sb.auth.signOut().catch(() => {}); location.reload(); };
+  const leave = async () => { try { localStorage.removeItem("nook-reset-open"); } catch (e) {} await sb.auth.signOut().catch(() => {}); location.reload(); };
   const m = modal({
     title: "New password",
     action: "Save",
@@ -5234,6 +5243,7 @@ function newPasswordModal() {
         if (!pr) { msg.textContent = "Could not reach Nook. Check your connection"; return; }
         if (!pr.ok) { msg.textContent = pr.body && pr.body.error === "no_password" ? "This link has run out. Ask for a new one" : setpwMsg(pr); return; }
         await takeSession(pr);
+        try { localStorage.removeItem("nook-reset-open"); } catch (e) {}
         const kr = await loginBackup(pw.value, { reseal: true });
         close();
         toast(kr === "fail" ? "Password changed. Your message key could not be saved with it" : "Password changed");
@@ -8737,8 +8747,10 @@ async function boot() {
   histSync();
   // the saved screen is already up: draw again only when the checks changed what it shows
   if (!(early && sbUser && !ageHeld && earlySig === [S.profile.handle, S.profile.name, S.profile.avatar].join("|"))) render();
+  // a reset that was left half way (the page was closed before the new password was saved) opens again, for an hour; after that the session is ended
+  if (!RECOVERY && sbUser) { let open = 0; try { open = Number(localStorage.getItem("nook-reset-open")) || 0; } catch (e) {} if (open) { if (Date.now() - open < 3600000) RECOVERY = true; else { try { localStorage.removeItem("nook-reset-open"); } catch (e) {} sb.auth.signOut().catch(() => {}).then(() => location.reload()); return; } } }
   if (RECOVERY && sbUser) newPasswordModal();
-  else if (HASH_ERR && !sbUser) toast("That link did not work. Ask for a new one.");
+  // (a link that did not work is told by takeHashLogin, signed in or not)
   if (!sbUser || ageHeld) return;
   takeShared().catch(() => {});
   takeOpen();

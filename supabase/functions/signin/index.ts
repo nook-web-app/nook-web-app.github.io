@@ -108,8 +108,22 @@ Deno.serve(async (req) => {
         const day = new Date(until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
         return json({ error: "setpw_failed", code: "weekly_limit", until, message: "You can change your password once a week. Try again on " + day + "." }, 400);
       }
-      const upd = await admin.auth.admin.updateUserById(user!.id, { password: mixedNew });
-      if (upd.error) return json({ error: "setpw_failed", code: (upd.error as { code?: string }).code || "", message: upd.error.message }, 400);
+      // the change is made with the person's own login (not as the admin), so Supabase sends its "your password was changed" email;
+      // the admin way is only the fallback (for example when the login server asks for a fresh sign-in first)
+      let own = false;
+      try {
+        const r = await fetch(URL_ + "/auth/v1/user", {
+          method: "PUT",
+          headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
+          body: JSON.stringify({ password: mixedNew }),
+        });
+        own = r.ok;
+        if (!own) console.error("signin setpw own", r.status, (await r.text()).slice(0, 200));
+      } catch (e) { console.error("signin setpw own", String(e).slice(0, 200)); }
+      if (!own) {
+        const upd = await admin.auth.admin.updateUserById(user!.id, { password: mixedNew });
+        if (upd.error) return json({ error: "setpw_failed", code: (upd.error as { code?: string }).code || "", message: upd.error.message }, 400);
+      }
       await admin.rpc("nook_pw_add", { p_user: user!.id, p_mixed: mixedNew, p_kind: reset ? "reset" : "change" });
       // changing the password ends the old sessions, so the person gets a fresh one
       const fresh = await mk().auth.signInWithPassword({ email, password: mixedNew });

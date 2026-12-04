@@ -19,6 +19,15 @@ def arrow(a, b):
     return (f'{chip(a)}<div style="margin:6px 0;font-size:16px;line-height:1;color:#8d9bae">&#8595;</div>{chip(b)}')
 
 
+# who the email is about: the profile picture (or the first letter, like the app), the name and @username, kept on the login by the
+# nook_sync_meta trigger; left out for a login that has no Nook account yet
+WHO = ('{{ if .Data.username }}<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 20px"><tr>'
+       '<td style="padding-right:12px;vertical-align:middle">{{ if .Data.pfp }}<img src="{{ .Data.pfp }}" width="44" height="44" alt="" style="display:block;width:44px;height:44px;border-radius:50%;border:0">'
+       '{{ else }}<div style="width:44px;height:44px;border-radius:50%;background:#208bfe;color:#ffffff;font-size:20px;font-weight:700;line-height:44px;text-align:center">{{ .Data.initial }}</div>{{ end }}</td>'
+       '<td style="vertical-align:middle;text-align:left"><div style="font-size:16px;font-weight:700;color:#f1f3f5;line-height:1.3">{{ .Data.name }}</div>'
+       '<div style="font-size:13px;color:#8d9bae;line-height:1.4">@{{ .Data.username }}</div></td></tr></table>{{ end }}')
+
+
 def page(title, detail, button, link, note, danger=False, link_fallback=True):
     color = "#d4264a" if danger else "#1b75d6"
     fallback = (f'<br><a href="{link}" style="color:#8d9bae;word-break:break-all;text-decoration:underline">Button not working? Use this link</a>'
@@ -30,6 +39,7 @@ def page(title, detail, button, link, note, danger=False, link_fallback=True):
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:400px">
 <tr><td align="center" style="padding:0 0 18px"><img src="{LOGO}" width="48" height="48" alt="Nook" style="display:block;border:0;border-radius:12px"></td></tr>
 <tr><td align="center" style="background:#1f2a37;border-radius:22px;padding:30px 24px;text-align:center">
+{WHO}
 <div style="font-size:24px;line-height:1.25;font-weight:700;color:#f1f3f5">{title}</div>
 <div style="margin-top:16px">{detail}</div>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto 0"><tr><td align="center" style="border-radius:999px;background:{color}"><a href="{link}" style="display:inline-block;padding:14px 40px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">{button}</a></td></tr></table>

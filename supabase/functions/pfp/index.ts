@@ -1,0 +1,37 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+// The profile picture of an account for Nook's emails (email apps cannot show the small pictures kept inside the profile).
+// It is found by a long random key kept on the login (user_metadata.pfp_key, set by the nook_sync_meta trigger), never by the account id,
+// so nobody can walk through the pictures of every account.
+
+const URL_ = Deno.env.get("SUPABASE_URL")!;
+const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const MAX = 3 * 1024 * 1024;
+
+function none(status = 404): Response { return new Response(null, { status, headers: { "Cache-Control": "public, max-age=300" } }); }
+
+Deno.serve(async (req) => {
+  if (req.method !== "GET" && req.method !== "HEAD") return none(405);
+  const k = new URL(req.url).searchParams.get("k") || "";
+  if (!/^[0-9a-f]{36}$/.test(k)) return none();
+  const { data, error } = await admin.rpc("nook_pfp_by_key", { p_key: k });
+  if (error || typeof data !== "string" || !data) return none();
+  let bytes: Uint8Array | null = null, type = "";
+  const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(data);
+  if (m) {
+    type = m[1];
+    const bin = atob(m[2]);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } else if (data.startsWith(URL_ + "/storage/v1/object/public/media/")) {
+    // a picture kept as a file (a moving one): only the app's own storage is read
+    const r = await fetch(data, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+    if (!r || !r.ok) return none();
+    type = (r.headers.get("content-type") || "").split(";")[0];
+    const buf = new Uint8Array(await r.arrayBuffer());
+    if (buf.length > MAX) return none();
+    bytes = buf;
+  }
+  if (!bytes || !TYPES.includes(type)) return none();
+  return new Response(req.method === "HEAD" ? null : bytes, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" } });
+});

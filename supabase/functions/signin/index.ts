@@ -159,7 +159,9 @@ Deno.serve(async (req) => {
       await admin.rpc("nook_pw_add", { p_user: user!.id, p_mixed: mixedNew, p_kind: reset ? "reset" : "change" });
       // every other device is signed out (whoever else had the password loses the account at once); this one gets a fresh login below
       await admin.auth.admin.signOut(jwt, "others").catch(() => {});
-      // changing the password ends the old sessions, so the person gets a fresh one
+      // changed with the person's own login, this device keeps its login (and how long it has been signed in); the admin way ends
+      // every session, so then the person gets a fresh one
+      if (own) return json({ ok: true, session: null });
       const fresh = await mk().auth.signInWithPassword({ email, password: mixedNew });
       return json({ ok: true, session: fresh.data && fresh.data.session ? { access_token: fresh.data.session.access_token, refresh_token: fresh.data.session.refresh_token } : null });
     }

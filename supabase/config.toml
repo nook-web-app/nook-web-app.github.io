@@ -43,3 +43,6 @@ verify_jwt = false
 
 [functions.preview]
 verify_jwt = false
+
+[functions.relay]
+verify_jwt = false

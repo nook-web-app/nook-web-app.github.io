@@ -9,6 +9,12 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+// a device that signed in less than this long ago cannot change the password or the email (a reset link from the email is not held to it):
+// somebody who got hold of a password cannot take the account over in seconds, and the real owner gets the alert emails in the meantime
+const NEW_DEVICE_MS = 24 * 3600 * 1000;
+// accounts made before passwords were mixed with the server secret (pepper.ts) may still have a plain one; a plain password on a newer
+// account can only have been set straight at the login server, around Nook's rules, so it is not accepted
+const LEGACY_BEFORE = Date.parse("2026-11-15T00:00:00Z");
 const MAX_TRIES = 5;
 // all the tries on one email, from any place: far looser, so strangers cannot lock a person out with a few guesses
 const MAX_TRIES_ALL = 200;
@@ -69,6 +75,27 @@ Deno.serve(async (req) => {
       email = data.user.email!.trim().toLowerCase();
     }
 
+    // an email change: only from a device that has been signed in for a day; the login server then sends the confirmation link
+    // (an email change asked for straight at the login server is refused by the database: see nook_email_change_guard)
+    if (action === "email") {
+      const next = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      if (!okEmail(next)) return json({ error: "bad_email" }, 400);
+      if (next === email) return json({ error: "same_email" }, 400);
+      const age = await sessionAge(jwt);
+      if (age < NEW_DEVICE_MS) return newDevice(age, "email");
+      const redirect = typeof (body as { redirectTo?: unknown }).redirectTo === "string" && /^https:\/\/nook-web-app\.github\.io\//.test((body as { redirectTo: string }).redirectTo) ? (body as { redirectTo: string }).redirectTo : "https://nook-web-app.github.io/";
+      const t = await admin.rpc("nook_email_ticket", { p_user: user!.id, p_email: next });
+      if (t.error) return json({ error: "server" }, 500);
+      const r = await fetch(URL_ + "/auth/v1/user?redirect_to=" + encodeURIComponent(redirect), {
+        method: "PUT",
+        headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
+        body: JSON.stringify({ email: next }),
+      });
+      if (r.ok) return json({ ok: true });
+      const j = await r.json().catch(() => ({}));
+      return json({ error: "email_failed", code: String(j.error_code || j.code || ""), message: String(j.msg || j.message || "") }, r.status === 429 ? 429 : 400);
+    }
+
     // a linked account of the signed in person opens with its own password, checked with the same limits as a normal login
     if (action === "linked") {
       const target = typeof body.target === "string" && /^[0-9a-f-]{36}$/i.test(body.target) ? body.target : "";
@@ -89,6 +116,8 @@ Deno.serve(async (req) => {
       if (next.length < 8 || next.length > 72) return json({ error: "setpw_failed", message: "Password needs 8 to 72 characters." , code: "weak_password" }, 400);
       // somebody who just opened the link of a reset email may set a new password without the old one; everybody else must prove the old one
       if (!recovering(jwt, user)) {
+        const age = await sessionAge(jwt);
+        if (age < NEW_DEVICE_MS) return newDevice(age, "password");
         const current = typeof body.current === "string" ? body.current : "";
         if (!current) return json({ error: "no_password" }, 400);
         if (current.trim() === next) return json({ error: "setpw_failed", code: "same_password", message: "New password should be different from the old password." }, 400);
@@ -125,6 +154,8 @@ Deno.serve(async (req) => {
         if (upd.error) return json({ error: "setpw_failed", code: (upd.error as { code?: string }).code || "", message: upd.error.message }, 400);
       }
       await admin.rpc("nook_pw_add", { p_user: user!.id, p_mixed: mixedNew, p_kind: reset ? "reset" : "change" });
+      // every other device is signed out (whoever else had the password loses the account at once); this one gets a fresh login below
+      await admin.auth.admin.signOut(jwt, "others").catch(() => {});
       // changing the password ends the old sessions, so the person gets a fresh one
       const fresh = await mk().auth.signInWithPassword({ email, password: mixedNew });
       return json({ ok: true, session: fresh.data && fresh.data.session ? { access_token: fresh.data.session.access_token, refresh_token: fresh.data.session.refresh_token } : null });
@@ -146,6 +177,23 @@ Deno.serve(async (req) => {
 const wrong = (e: { code?: string; status?: number }) => String(e.code || "") === "invalid_credentials" || (!e.code && e.status === 400);
 
 // true for a session that came from the link in a reset email, which GoTrue marks in the token (as "otp"; the app has no other sign in by link)
+// how long ago the session behind this token was started (Infinity when it cannot be told, so nobody is locked out by a failed lookup)
+async function sessionAge(jwt: string): Promise<number> {
+  try {
+    const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
+    if (typeof claims.session_id !== "string") return Infinity;
+    const { data, error } = await admin.rpc("nook_session_started", { p_sid: claims.session_id });
+    if (error || !data) return Infinity;
+    return Date.now() - new Date(String(data)).getTime();
+  } catch { return Infinity; }
+}
+function newDevice(age: number, what: string): Response {
+  const until = new Date(Date.now() + NEW_DEVICE_MS - age).toISOString();
+  const hours = Math.max(1, Math.ceil((NEW_DEVICE_MS - age) / 3600000));
+  return json({ error: "setpw_failed", code: "new_device", until, message: "For your safety, a device that signed in less than a day ago can't change the " + what + ". Try again in " + hours + (hours === 1 ? " hour" : " hours") + (what === "password" ? ", or use Forgot password to get a link by email." : ".") }, 400);
+}
+
 function recovering(jwt: string, user: { app_metadata?: Record<string, unknown> } | null): boolean {
   try {
     const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
@@ -240,7 +288,13 @@ async function proveOld(email: string, password: string, ip: string): Promise<Re
   let r = await mk().auth.signInWithPassword({ email, password: mixed });
   if (r.error && wrong(r.error)) {
     // an account that was not upgraded yet still has its plain password stored: if that one fits, upgrade it now
+    const mixedErr = r.error;
     r = await mk().auth.signInWithPassword({ email, password });
+    if (!r.error && r.data.user && !(Date.parse(String(r.data.user.created_at)) < LEGACY_BEFORE)) {
+      // a newer account with a plain password: it was set around Nook's rules, so that sign in is ended and counted as a wrong try
+      if (r.data.session) await admin.auth.admin.signOut(r.data.session.access_token).catch(() => {});
+      r = { data: { user: null, session: null }, error: mixedErr } as typeof r;
+    }
     if (!r.error && r.data.user) {
       const up = await admin.auth.admin.updateUserById(r.data.user.id, { password: mixed });
       // the upgrade ends every session that exists, so a fresh one is made

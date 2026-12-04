@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2ctrHsDtsZYvBfxXzgzBlj6kZlmbAfRXJVm910Uhl+k='; style-src 'unsafe-inline'">
+<title>Nook</title><style>body{margin:0;background:#161e27;color:#f1f3f5;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;text-align:center;padding:40px 16px}a{color:#208bfe}</style></head>
+<body><p>Opening Nook... <a href="/?go=secure">Tap here if nothing happens</a></p>
+<script>
+// "This wasn't me" in an alert email comes here: on Android the app opens on its password screen (or the website, without the app);
+// anywhere else the website opens on its password screen
+(function () {
+  var web = location.origin + "/?go=secure";
+  if (/Android/i.test(navigator.userAgent)) location.replace("intent://nook-web-app.github.io/secure/#Intent;scheme=https;package=io.github.nookwebapp.nativeui;S.browser_fallback_url=" + encodeURIComponent(web) + ";end");
+  else location.replace(web);
+})();
+</script>
+</body></html>

@@ -93,6 +93,12 @@ async function takeHashLogin() {
   let rn = "";
   try { const q = new URLSearchParams(location.search); rn = q.get("rn") || ""; q.delete("rn"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "")); } catch (e) { history.replaceState(history.state, "", location.pathname + location.search); }
   const mine = resetNonceGet();
+  // the link of an email change was opened: the change is done (the login server finished it before coming here)
+  if (p.get("type") === "email_change") {
+    try { localStorage.removeItem("nook-pending-email"); } catch (e) {}
+    setTimeout(() => { try { toast(sbUser ? "Your email is changed. Sign in with the new one from now on" : "Your email is changed. Sign in with the new one"); } catch (e) {} }, 1500);
+    return;
+  }
   if (p.get("type") !== "recovery" || !p.get("access_token") || !p.get("refresh_token")) return;
   // fail closed: the link has to carry the nonce made when the reset was asked for on this phone
   if (!mine || !rn || rn.length !== mine.length || (() => { let d = 0; for (let i = 0; i < rn.length; i++) d |= rn.charCodeAt(i) ^ mine.charCodeAt(i); return d !== 0; })()) {

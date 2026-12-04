@@ -305,7 +305,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.41";
+const APP_VERSION = "3.49.42";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1185,15 +1185,15 @@ function cleanUrl(u) {
   const kept = qs.split("&").filter(kv => { const k = kv.split("=")[0].toLowerCase(); return kv && !/^utm_/.test(k) && !TRACKING.has(k); });
   return u.slice(0, i) + (kept.length ? "?" + kept.join("&") : "") + hash;
 }
-// the words the TikTok Lite share button adds around a link ("This post is shared via TikTok Lite. Download TikTok Lite to enjoy more posts: <advert link>")
-// are left out; a message made only of links keeps each link once
-const SHARE_JUNK = /\s*This post is shared via TikTok(?: Lite)?\.?\s*(?:Download TikTok(?: Lite)? to enjoy more posts:?\s*)?(?:https?:\/\/)?(?:www\.)?tiktok\.com\/tiktoklite\/?/gi;
+// a text made by an app's share button is known by its links, not its words: when it holds an advert link (TikTok's page that offers
+// TikTok Lite or its download page, or an app store), only the other links are kept, each once, whatever the words around them say
+const ADVERT_LINK = /^https?:\/\/(?:(?:www\.|m\.)?tiktok\.com\/(?:tiktoklite|download)|play\.google\.com\/|apps\.apple\.com\/)/i;
 const dropShareJunk = t => {
-  if (!SHARE_JUNK.test(t)) return t;
-  SHARE_JUNK.lastIndex = 0;
-  const left = t.replace(SHARE_JUNK, " ").replace(/[ \t]{2,}/g, " ").trim();
-  const parts = left.split(/\s+/).filter(Boolean);
-  return parts.length > 1 && parts.every(p => /^https?:\/\//i.test(p)) ? [...new Set(parts)].join(" ") : left;
+  // links pasted with no space between them are told apart first (not a link inside another one's "?u=")
+  const links = (t.replace(/(?<=[^\s=?&:%])(?=https?:\/\/)/gi, " ").match(/https?:\/\/[^\s<>"]+/gi) || []).map(u => u.replace(/[.,!?)\]]+$/, ""));
+  if (!links.some(u => ADVERT_LINK.test(u))) return t;
+  const real = [...new Set(links.filter(u => !ADVERT_LINK.test(u)))];
+  return real.length ? real.join(" ") : t;
 };
 const cleanText = t => dropShareJunk(String(t || "")).replace(/https?:\/\/[^\s<>"]+/gi, m => { const tail = (/[.,!?)\]]+$/.exec(m) || [""])[0]; return cleanUrl(m.slice(0, m.length - tail.length)) + tail; });
 const firstUrl = t => { const m = /https?:\/\/[^\s<>"]+/i.exec(t || ""); return m ? cleanUrl(m[0].replace(/[.,!?)\]]+$/, "")) : null; };

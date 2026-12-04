@@ -226,14 +226,16 @@ fun cleanUrl(u: String): String {
 }
 private val TEXT_URL_RE = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 private val TEXT_URL_TAIL = Regex("[.,!?)\\]]+$")
-// the words the TikTok Lite share button adds around a link ("This post is shared via TikTok Lite. Download TikTok Lite to enjoy more
-// posts: <advert link>") are left out; a message made only of links keeps each link once
-private val SHARE_JUNK = Regex("\\s*This post is shared via TikTok(?: Lite)?\\.?\\s*(?:Download TikTok(?: Lite)? to enjoy more posts:?\\s*)?(?:https?://)?(?:www\\.)?tiktok\\.com/tiktoklite/?", RegexOption.IGNORE_CASE)
+// a text made by an app's share button is known by its links, not its words: when it holds an advert link (TikTok's page that offers
+// TikTok Lite or its download page, or an app store), only the other links are kept, each once, whatever the words around them say
+private val ADVERT_LINK = Regex("^https?://(?:(?:www\\.|m\\.)?tiktok\\.com/(?:tiktoklite|download)|play\\.google\\.com/|apps\\.apple\\.com/)", RegexOption.IGNORE_CASE)
+private val GLUED_LINK = Regex("(?<=[^\\s=?&:%])(?=https?://)", RegexOption.IGNORE_CASE)
 fun dropShareJunk(t: String): String {
-    if (!SHARE_JUNK.containsMatchIn(t)) return t
-    val left = t.replace(SHARE_JUNK, " ").replace(Regex("[ \\t]{2,}"), " ").trim()
-    val parts = left.split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return if (parts.size > 1 && parts.all { it.startsWith("http://", true) || it.startsWith("https://", true) }) parts.distinct().joinToString(" ") else left
+    // links pasted with no space between them are told apart first (not a link inside another one's "?u=")
+    val links = TEXT_URL_RE.findAll(t.replace(GLUED_LINK, " ")).map { it.value.replace(TEXT_URL_TAIL, "") }.toList()
+    if (links.none { ADVERT_LINK.containsMatchIn(it) }) return t
+    val real = links.filter { !ADVERT_LINK.containsMatchIn(it) }.distinct()
+    return if (real.isEmpty()) t else real.joinToString(" ")
 }
 fun cleanText(t: String): String = TEXT_URL_RE.replace(dropShareJunk(t)) { m ->
     val tail = TEXT_URL_TAIL.find(m.value)?.value ?: ""

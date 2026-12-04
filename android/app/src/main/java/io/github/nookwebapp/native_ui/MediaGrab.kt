@@ -91,7 +91,7 @@ object MediaGrab {
             h + x.rawPath.orEmpty().trimEnd('/') + (if (TT.containsMatchIn(u) || x.rawQuery == null) "" else "?" + x.rawQuery)
         }.getOrDefault(u)
     }
-    private val ADVERT = Regex("^https?://(?:www\\.)?tiktok\\.com/tiktoklite/?$", RegexOption.IGNORE_CASE)
+    private val ADVERT = Regex("^https?://(?:(?:www\\.|m\\.)?tiktok\\.com/(?:tiktoklite|download)|play\\.google\\.com/|apps\\.apple\\.com/)", RegexOption.IGNORE_CASE)
     // "/folder/download": where the file goes (download, music, movies, pictures or dcim); "" when none was typed, so the usual folder of its kind is used
     private val FOLDER = Regex("^/folder/(\\w+)$", RegexOption.IGNORE_CASE)
     fun folder(text: String): String = text.trim().split(Regex("\\s+")).firstNotNullOfOrNull { FOLDER.find(it)?.groupValues?.get(1)?.lowercase() }?.let { ALIAS[it] ?: it }?.takeIf { it in FOLDERS || it == "default" } ?: ""

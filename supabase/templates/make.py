@@ -1,0 +1,63 @@
+# Writes the six email templates of Nook (run: python3 supabase/templates/make.py). Each email is made to be understood at a glance:
+# a title, one short line, one button. The look follows the app's dark theme (style.css): background #161e27, cards #1f2a37,
+# text #f1f3f5, muted #8d9bae, buttons #1b75d6 (danger #d4264a), round pill buttons, the Inter font when the mail app has it.
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOGO = "https://nook-web-app.github.io/icon-192.png"
+SECURE = "https://nook-web-app.github.io/secure/"
+FONT = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+
+
+def chip(text):
+    # an email address or a name, in a small rounded box like the app's fields
+    return (f'<span style="display:inline-block;padding:6px 12px;border-radius:10px;background:#161e27;color:#f1f3f5;'
+            f'font-size:14px;font-weight:600;word-break:break-all">{text}</span>')
+
+
+def arrow(a, b):
+    return (f'{chip(a)}<div style="margin:6px 0;font-size:16px;line-height:1;color:#8d9bae">&#8595;</div>{chip(b)}')
+
+
+def page(title, detail, button, link, note, danger=False, link_fallback=True):
+    color = "#d4264a" if danger else "#1b75d6"
+    fallback = (f'<br><a href="{link}" style="color:#8d9bae;word-break:break-all;text-decoration:underline">Button not working? Use this link</a>'
+                if link_fallback else "")
+    return f'''<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>{title}</title></head>
+<body style="margin:0;padding:0;background:#161e27;font-family:{FONT}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#161e27"><tr><td align="center" style="padding:36px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:400px">
+<tr><td align="center" style="padding:0 0 18px"><img src="{LOGO}" width="48" height="48" alt="Nook" style="display:block;border:0;border-radius:12px"></td></tr>
+<tr><td align="center" style="background:#1f2a37;border-radius:22px;padding:30px 24px;text-align:center">
+<div style="font-size:24px;line-height:1.25;font-weight:700;color:#f1f3f5">{title}</div>
+<div style="margin-top:16px">{detail}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto 0"><tr><td align="center" style="border-radius:999px;background:{color}"><a href="{link}" style="display:inline-block;padding:14px 40px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">{button}</a></td></tr></table>
+</td></tr>
+<tr><td align="center" style="padding:18px 12px 0;font-size:13px;line-height:1.6;color:#8d9bae;text-align:center">{note}{fallback}</td></tr>
+</table></td></tr></table></body></html>
+'''
+
+
+EMAILS = {
+    # the two that ask for something: the button does it
+    "change-email.html": page("Confirm new email", arrow("{{ .Email }}", "{{ .NewEmail }}"), "Confirm", "{{ .ConfirmationURL }}",
+                              "Not you? Ignore this and change your password."),
+    "reset-password.html": page("Reset password", chip("{{ .Email }}"), "Reset password", "{{ .ConfirmationURL }}",
+                                "Open it on the device where you asked.<br>Not you? Ignore this."),
+    # the alerts: nothing to do when it was you; the red button opens the password screen when it was not
+    "password-changed.html": page("Password changed", chip("{{ .Email }}"), "Not me", SECURE,
+                                  "Was it you? Then you're all set.", danger=True, link_fallback=False),
+    "email-changed.html": page("Email changed", arrow("{{ .OldEmail }}", "{{ .Email }}"), "Not me", SECURE,
+                               "Was it you? Then you're all set.<br>Locked out? Reply to this email.", danger=True, link_fallback=False),
+    "signin-linked.html": page("Sign in method added", chip("{{ .Provider }}"), "Not me", SECURE,
+                               "Was it you? Then you're all set.", danger=True, link_fallback=False),
+    "signin-removed.html": page("Sign in method removed", chip("{{ .Provider }}"), "Not me", SECURE,
+                                "Was it you? Then you're all set.", danger=True, link_fallback=False),
+}
+
+if __name__ == "__main__":
+    for name, html in EMAILS.items():
+        with open(os.path.join(HERE, name), "w") as f:
+            f.write(html)
+    print("wrote", len(EMAILS), "templates")

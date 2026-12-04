@@ -1,7 +1,7 @@
 # Nook email templates
 
 Nook sends two emails with a link (changing the email address, resetting the password from the two-step sign-in page) and four alerts (password changed, email changed, a sign-in method added or removed).
-They are set by the GitHub Actions workflow `Email templates` (.github/workflows/emails.yml) on every push that changes this folder;
+They are written by `make.py` (edit it, then run `python3 supabase/templates/make.py`) and set by the GitHub Actions workflow `Email templates` (.github/workflows/emails.yml) on every push that changes this folder;
 it sends only these fields, so other auth settings stay. It needs custom SMTP (the free plan refuses templates with Supabase's own sender):
 the project sends through the Gmail account nook.mailbot (an app password, entered in the dashboard).
 

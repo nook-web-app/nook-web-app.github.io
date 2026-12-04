@@ -226,7 +226,16 @@ fun cleanUrl(u: String): String {
 }
 private val TEXT_URL_RE = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 private val TEXT_URL_TAIL = Regex("[.,!?)\\]]+$")
-fun cleanText(t: String): String = TEXT_URL_RE.replace(t) { m ->
+// the words the TikTok Lite share button adds around a link ("This post is shared via TikTok Lite. Download TikTok Lite to enjoy more
+// posts: <advert link>") are left out; a message made only of links keeps each link once
+private val SHARE_JUNK = Regex("\\s*This post is shared via TikTok(?: Lite)?\\.?\\s*(?:Download TikTok(?: Lite)? to enjoy more posts:?\\s*)?(?:https?://)?(?:www\\.)?tiktok\\.com/tiktoklite/?", RegexOption.IGNORE_CASE)
+fun dropShareJunk(t: String): String {
+    if (!SHARE_JUNK.containsMatchIn(t)) return t
+    val left = t.replace(SHARE_JUNK, " ").replace(Regex("[ \\t]{2,}"), " ").trim()
+    val parts = left.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return if (parts.size > 1 && parts.all { it.startsWith("http://", true) || it.startsWith("https://", true) }) parts.distinct().joinToString(" ") else left
+}
+fun cleanText(t: String): String = TEXT_URL_RE.replace(dropShareJunk(t)) { m ->
     val tail = TEXT_URL_TAIL.find(m.value)?.value ?: ""
     cleanUrl(m.value.dropLast(tail.length)) + tail
 }
@@ -248,7 +257,7 @@ suspend fun Online.getPreview(url: String): JSONObject? {
             val b = r.body
             if (!r.ok || (b.optString("title").isEmpty() && b.optString("image").isEmpty())) null
             else JSONObject().put("t", b.optString("title")).put("d", b.optString("description")).put("i", b.optString("image").takeIf { it.startsWith("https://", true) } ?: "").put("s", b.optString("site").ifEmpty { hostOf(url) }).put("v", 2)
-        }
+        }.let { if (it == null || it.optString("i").isEmpty()) mediaPreview(url, it) else it }
         if (got != null) {
             s.previews[url] = got
             while (s.previews.size > 150) s.previews.remove(s.previews.keys.first())
@@ -256,6 +265,20 @@ suspend fun Online.getPreview(url: String): JSONObject? {
         got
     }.also { pvMem[url] = it }
     return d.await()
+}
+
+// mediaPreview(): the fallback card of an X, Instagram or TikTok link the server could not read (or whose picture does not load, as
+// TikTok's own servers in a country that blocks them): the post is read the way "/media" reads it, and the picture is a small one
+// kept inside the card (the first frame of a video), so it shows wherever the site cannot be reached
+private val MEDIA_SITES = setOf("x", "instagram", "tiktok")
+suspend fun Online.mediaPreview(url: String, base: JSONObject?): JSONObject? {
+    val site = MediaGrab.site(url)?.takeIf { it in MEDIA_SITES } ?: return base
+    if (uid == null) return base
+    val info = kotlinx.coroutines.withTimeoutOrNull(25_000) { runCatching { MediaGrab.resolveAll(url).firstOrNull()?.info }.getOrNull() } ?: return base
+    val img = info.thumb?.takeIf { it.startsWith("data:image/") || it.startsWith("https://") } ?: return base
+    val name = MediaGrab.siteName(site)
+    val t = base?.optString("t")?.takeIf { it.isNotEmpty() && !it.equals(name, true) } ?: info.title.ifEmpty { info.author }
+    return JSONObject().put("t", t).put("d", base?.optString("d") ?: "").put("i", img).put("s", name).put("v", 2)
 }
 
 // getFocus(): where the main thing in a link's picture is, so the crop keeps it in view (not in chats)

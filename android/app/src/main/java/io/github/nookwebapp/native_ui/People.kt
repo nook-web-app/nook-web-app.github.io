@@ -95,6 +95,13 @@ fun LinkCard(url0: String, chat: Boolean = false) {
         val img = dd?.optString("i")?.ifEmpty { null }
         // a picture that cannot be loaded leaves no empty frame behind
         var imgFailed by remember(url) { mutableStateOf(false) }
+        // the picture did not load: an X, Instagram or TikTok post is read again for a picture kept inside the card
+        LaunchedEffect(imgFailed) {
+            if (!imgFailed || img == null || img.startsWith("data:")) return@LaunchedEffect
+            val f = runCatching { app.on.mediaPreview(url, dd?.let { JSONObject(it.toString()).put("i", "") }) }.getOrNull()
+            val fi = f?.optString("i").orEmpty()
+            if (fi.isNotEmpty() && fi != img) { app.store.previews[url] = f!!; d = f; imgFailed = false }
+        }
         if (img != null && !imgFailed) {
             var focus by remember(url) { mutableStateOf<Pair<Float, Float>?>(null) }
             LaunchedEffect(img) { if (!chat) focus = runCatching { app.on.getFocus(url, img) }.getOrNull() }
@@ -116,7 +123,7 @@ fun LinkCard(url0: String, chat: Boolean = false) {
 private fun LinkPic(src: String, focus: Pair<Float, Float>?, onFail: () -> Unit) {
     if (androidx.compose.ui.platform.LocalInspectionMode.current || Photos.sync) return
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val req = remember(src) { coil.request.ImageRequest.Builder(ctx).data(src).setHeader("Referer", "").build() }
+    val req = remember(src) { coil.request.ImageRequest.Builder(ctx).data(Img.model(src)).setHeader("Referer", "").build() }
     val align = focus?.let { (x, y) -> androidx.compose.ui.BiasAlignment((x / 50f - 1f).coerceIn(-1f, 1f), (y / 50f - 1f).coerceIn(-1f, 1f)) } ?: Alignment.Center
     coil.compose.AsyncImage(req, null, modifier = Modifier.fillMaxSize(), imageLoader = Img.loader(ctx), alignment = align, contentScale = androidx.compose.ui.layout.ContentScale.Crop, onError = { onFail() })
 }

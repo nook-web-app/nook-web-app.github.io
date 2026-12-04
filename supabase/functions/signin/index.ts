@@ -139,6 +139,9 @@ Deno.serve(async (req) => {
       }
       // the change is made with the person's own login (not as the admin), so Supabase sends its "your password was changed" email;
       // the admin way is only the fallback (for example when the login server asks for a fresh sign-in first)
+      // the database refuses a password change that Nook did not allow just now (nook_pw_change_guard)
+      const tk = await admin.rpc("nook_pw_ticket", { p_user: user!.id });
+      if (tk.error) return json({ error: "server" }, 500);
       let own = false;
       try {
         const r = await fetch(URL_ + "/auth/v1/user", {
@@ -296,6 +299,7 @@ async function proveOld(email: string, password: string, ip: string): Promise<Re
       r = { data: { user: null, session: null }, error: mixedErr } as typeof r;
     }
     if (!r.error && r.data.user) {
+      await admin.rpc("nook_pw_ticket", { p_user: r.data.user.id });
       const up = await admin.auth.admin.updateUserById(r.data.user.id, { password: mixed });
       // the upgrade ends every session that exists, so a fresh one is made
       if (!up.error) { r = await mk().auth.signInWithPassword({ email, password: mixed }); upgraded = true; }

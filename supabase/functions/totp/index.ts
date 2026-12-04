@@ -171,6 +171,8 @@ Deno.serve(async (req) => {
     }
     const hit = await check(row.secret, code, row.last_counter);
     if (hit == null || !(await claim(row, hit))) return json({ error: GENERIC }, 400);
+    // the database refuses a password change that Nook did not allow just now (nook_pw_change_guard)
+    await admin.rpc("nook_pw_ticket", { p_user: row.user_id });
     const upd = await admin.auth.admin.updateUserById(row.user_id, { password: await pepper(admin, password) });
     if (upd.error) return json({ error: "Could not set the new password." }, 400);
     return json({ ok: true });

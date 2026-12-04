@@ -59,7 +59,7 @@ Nothing in this file is secret: the repository is public.
 - Accepted: signup does not verify the email address; DNS rebinding race in link previews (no safe fix on this host);
   an unreadable moderation verdict is approved after an hour.
 - New devices: a session younger than 24 hours cannot change the password or the email (signin function, `NEW_DEVICE_MS`); a reset link
-  from the email is not held to it. An email change goes only through the signin function (action `email`): the trigger
+  from the email is not held to it. An email or password change goes only through Nook's functions: the triggers `nook_pw_change_guard` and
   `nook_email_change_guard` on auth.users refuses any other (see `supabase/new_device.sql`). A password change signs out every other device.
   A plain (not peppered) password is only accepted for accounts made before 2026-11-15, so nobody can set one around these rules.
 - Server functions are called with `?forceFunctionRegion=ap-south-1` (next to the database): elsewhere a sign in took 5 to 8 seconds.

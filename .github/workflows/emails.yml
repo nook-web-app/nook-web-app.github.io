@@ -27,5 +27,5 @@ jobs:
           code=$(curl -sS -o out.json -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data "$body")
           echo "status $code"
-          jq '{mailer_subjects_email_change, mailer_subjects_recovery}' out.json 2>/dev/null || head -c 300 out.json
+          if [ "$code" = "200" ]; then jq '{mailer_subjects_email_change, mailer_subjects_recovery}' out.json; else head -c 600 out.json; fi
           test "$code" = "200"

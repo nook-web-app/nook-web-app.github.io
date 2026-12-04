@@ -238,8 +238,9 @@ class MainActivity : ComponentActivity() {
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/reset") == true) {
             setIntent(Intent())
             val frag = android.net.Uri.parse("x://y?" + (data.fragment ?: ""))
-            val at = frag.getQueryParameter("access_token"); val rt = frag.getQueryParameter("refresh_token")
-            if (frag.getQueryParameter("type") == "recovery" && at != null && rt != null) app.on.takeResetLink(at, rt, data.getQueryParameter("rn") ?: "")
+            // the reset page of the website hands the link over in the address itself ("at", "rt") when the browser did not open the app at once
+            val at = frag.getQueryParameter("access_token") ?: data.getQueryParameter("at"); val rt = frag.getQueryParameter("refresh_token") ?: data.getQueryParameter("rt")
+            if ((frag.getQueryParameter("type") == "recovery" || data.getQueryParameter("at") != null) && at != null && rt != null) app.on.takeResetLink(at, rt, data.getQueryParameter("rn") ?: "")
             else if (data.getQueryParameter("rn") == "email" && data.fragment?.contains("error_code=") != true) {
                 // the link of an email change: the new email is confirmed, and the login is renewed so it shows
                 app.say("Your new email is confirmed")

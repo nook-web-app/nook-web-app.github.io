@@ -129,7 +129,7 @@ fun LinkedLoginPanel(app: AppState, p: Panel.LinkedLogin) {
 fun NewPasswordPanel(app: AppState, p: Panel) {
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
-    Form(p, "New password", "Save", onCancel = { app.scope.launch { Sb.signOut(); app.on.restart() } }, run = { app.on.setNewPassword(a, b) }) {
+    Form(p, "New password", "Save", onCancel = { app.scope.launch { Cache.remove("reset-open"); Sb.signOut(); app.on.restart() } }, run = { app.on.setNewPassword(a, b) }) {
         Note("Choose a new password for your account.")
         PwField(a, { a = it }, "New password"); Gap(); PwField(b, { b = it }, "New password again")
     }

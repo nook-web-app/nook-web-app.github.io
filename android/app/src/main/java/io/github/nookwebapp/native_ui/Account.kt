@@ -80,6 +80,11 @@ suspend fun Online.restart() {
 suspend fun Online.boot() {
     val u = Sb.user
     if (u == null) { s.signedIn = false; if (app.top != Route.Auth && app.top !is Route.Legal) app.root(Route.Auth); return }
+    // a reset left half way (the app was closed before the new password was saved) opens again for an hour, then that login is ended
+    (Cache.read("reset-open")?.v as? Number)?.toLong()?.let { t ->
+        if (System.currentTimeMillis() - t < 3600_000L) { if (app.panels.none { it == Panel.NewPassword }) app.panels.add(Panel.NewPassword) }
+        else { Cache.remove("reset-open"); Sb.signOut(); s.signedIn = false; app.root(Route.Auth); return }
+    }
     me = u
     s.signedIn = true
     // only a real refusal means signed out; a failed call keeps the saved login like a slow answer does
@@ -545,7 +550,7 @@ suspend fun Online.sendReset(ident: String, code: String): String? {
     Cache.write("reset-nonce", JSONObject().put("n", nonce).put("t", System.currentTimeMillis()))
     val r = Sb.fn("totp", JSONObject().put("action", "reset").put("ident", ident).put("code", code.replace(Regex("\\s+"), "")).put("redirectTo", "https://nook-web-app.github.io/reset/?rn=$nonce"))
     if (!r.ok) return if (r.status == 0) "Could not reach the server. Try again later." else "Could not send the link. Try again later."
-    app.say("If that account exists and the code fits, a reset link is on its way")
+    app.say("If that account exists, a reset link is on its way. Open it on this phone")
     return null
 }
 
@@ -565,11 +570,13 @@ suspend fun Online.recoverWithCode(ident: String, code: String, pw: String, pw2:
 // the reset link of an email opened this app (the reset page passes it on): it must carry the nonce made here
 suspend fun Online.takeResetLink(access: String, refresh: String, rn: String): Boolean {
     val mine = (Cache.read("reset-nonce")?.v as? JSONObject)?.takeIf { System.currentTimeMillis() - it.optLong("t") < 2 * 3600_000 }?.optString("n") ?: ""
-    if (mine.length < 16 || rn != mine) { app.say("That link was not requested on this phone, so it was not used. Ask for a new reset link here"); return false }
+    if (mine.length < 16 || rn != mine) { app.say("That reset link was asked for on another device, so it only works there. Open it there, or ask for a new link here"); return false }
     val c = jwtClaims(access)
     if (c == null || c.optString("iss") != "$SB_URL/auth/v1" || c.optString("role") != "authenticated" || c.optString("sub").isEmpty()) { app.say("That reset link is not valid. Ask for a new one"); return false }
     Sb.takeSession(access, refresh) ?: run { app.say("Could not check the reset link. Check your connection, or ask for a new link"); return false }
     Cache.remove("reset-nonce")
+    // remembered until the new password is saved: an app closed half way opens the new password screen again, not a plain sign in
+    Cache.write("reset-open", System.currentTimeMillis())
     me = Sb.user
     app.panels.add(Panel.NewPassword)
     return true
@@ -584,6 +591,7 @@ suspend fun Online.setNewPassword(pw: String, pw2: String): String? {
     if (pr.status == 0) return "Could not reach Nook. Check your connection"
     if (!pr.ok) return if (pr.body.optString("error") == "no_password") "This link has run out. Ask for a new one" else setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
+    Cache.remove("reset-open")
     val kr = runCatching { loginBackup(pw, reseal = true) }.getOrDefault("fail")
     app.say(if (kr == "fail") "Password changed. Your message key could not be saved with it" else "Password changed")
     restart()

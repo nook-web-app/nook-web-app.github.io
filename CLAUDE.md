@@ -45,6 +45,8 @@ Nothing in this file is secret: the repository is public.
   The owner typed them with spaces in the names ("gemini api key", "web search api key", "firebase notification key", "encryption key"),
   so the code reads both spellings. Vault secrets in the database: nook_purge_secret, nook_vapid_private, gemini_api_key.
 - Auth settings are set in the dashboard, not in code: email confirmation is OFF (signup gives a session at once), site URL is the GitHub Pages address.
+- Emails: Supabase sends them through the Gmail account nook.mailbot (custom SMTP, app password set in the dashboard). The six templates live in
+  `supabase/templates/` and the `Email templates` workflow sets them (only those fields) on every push that changes that folder.
 - pg_cron runs the timers (zenith tick every hour, replies every minute, moderation sweep). If Zenith stops answering, check `cron.job_run_details`.
 
 ## Zenith (the AI friend) rules

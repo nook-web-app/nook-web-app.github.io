@@ -71,8 +71,14 @@ object MediaGrab {
     // every link of a "/media" message (several links may be pasted at once); empty when none; null when the text is not that command
     fun commandLinks(text: String): List<String>? {
         val rest = CMD.find(text.trim())?.groupValues?.get(2) ?: AUD.find(text.trim())?.groupValues?.get(1) ?: return null
-        return rest.trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }.distinct().take(60)
+        // only the links are kept: the words a share button adds ("This post is shared via TikTok Lite...") and the advert link of TikTok Lite are left out
+        return rest.trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }
+            .filter { it.startsWith("http", true) || (it.contains('.') && it.contains('/')) }
+            .map { it.trimEnd('.', ',', ';', '!', '?') }
+            .filter { !ADVERT.containsMatchIn(it) }
+            .distinct().take(60)
     }
+    private val ADVERT = Regex("^https?://(?:www\\.)?tiktok\\.com/tiktoklite/?$", RegexOption.IGNORE_CASE)
     // "/folder/download": where the file goes (download, music, movies, pictures or dcim); "" when none was typed, so the usual folder of its kind is used
     private val FOLDER = Regex("^/folder/(\\w+)$", RegexOption.IGNORE_CASE)
     fun folder(text: String): String = text.trim().split(Regex("\\s+")).firstNotNullOfOrNull { FOLDER.find(it)?.groupValues?.get(1)?.lowercase() }?.let { ALIAS[it] ?: it }?.takeIf { it in FOLDERS || it == "default" } ?: ""
@@ -176,6 +182,30 @@ object MediaGrab {
         v.await() + a.await()
     }
 
+    // how bright a picture is, 0 to 255 (a sample of its pixels)
+    private fun brightness(b: android.graphics.Bitmap): Int {
+        val s = android.graphics.Bitmap.createScaledBitmap(b, 16, 16, true)
+        var sum = 0L
+        for (y in 0 until 16) for (x in 0 until 16) { val p = s.getPixel(x, y); sum += (android.graphics.Color.red(p) * 3 + android.graphics.Color.green(p) * 6 + android.graphics.Color.blue(p)) / 10 }
+        if (s !== b) s.recycle()
+        return (sum / 256).toInt()
+    }
+    // the first frame of a video, unless it is black (many videos fade in): later moments are tried, and the brightest frame seen is kept
+    private fun goodFrame(r: android.media.MediaMetadataRetriever): android.graphics.Bitmap? {
+        val first = r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.getFrameAtTime(0)
+        if (first == null || brightness(first) >= 28) return first
+        val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        var best = first; var bestL = brightness(first)
+        val times = if (ms > 0) listOf(500L, 1000L, 2000L, ms / 4, ms / 2, ms * 3 / 4).map { it.coerceAtMost(ms) } else listOf(500L, 1000L, 2000L)
+        for (t in times.distinct()) {
+            val f = runCatching { r.getFrameAtTime(t * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST) }.getOrNull() ?: continue
+            val l = brightness(f)
+            if (l > bestL) { best = f; bestL = l }
+            if (l >= 28) break
+        }
+        return best
+    }
+
     // a small picture (a data address, so it goes with the note) from the file of an item, null when it cannot be read
     private fun preview(src: Src, kind: String, durOut: IntArray? = null): String? = runCatching {
         var bm: android.graphics.Bitmap? = null
@@ -192,21 +222,21 @@ object MediaGrab {
                     val f = File.createTempFile("frame", ".mp4"); tmpFile = f
                     download(src.url, src.headers, f, 8_000_000L) { }
                     r.setDataSource(f.path)
-                    bm = r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.getFrameAtTime(0)
+                    bm = goodFrame(r)
                 } else {
                     bm = runCatching {
                         // the phone's own reader does not pass the client above: the address is checked first
                         if (java.net.InetAddress.getAllByName(java.net.URI(src.url).host).any { isPrivate(it) }) throw Fail("That address is not allowed")
                         r.setDataSource(src.url, HashMap(src.headers + ("User-Agent" to DESKTOP)))
                         durOut?.set(0, ((r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000).toInt())
-                        r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.getFrameAtTime(0)
+                        goodFrame(r)
                     }.getOrNull()
                     // read from the web it failed: the file is fetched (when it is not huge) and read from the phone instead
                     if (bm == null && (src.size <= 0 || src.size < 40_000_000)) {
                         val f = File.createTempFile("frame", ".mp4"); tmpFile = f
                         download(src.url, src.headers, f, 40_000_000L) { }
                         val r2 = android.media.MediaMetadataRetriever()
-                        try { r2.setDataSource(f.path); durOut?.set(0, ((r2.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000).toInt()); bm = r2.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r2.getFrameAtTime(0) } finally { runCatching { r2.release() } }
+                        try { r2.setDataSource(f.path); durOut?.set(0, ((r2.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000).toInt()); bm = goodFrame(r2) } finally { runCatching { r2.release() } }
                     }
                 }
             } finally { runCatching { r.release() }; tmpFile?.delete() }

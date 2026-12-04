@@ -76,7 +76,20 @@ object MediaGrab {
             .filter { it.startsWith("http", true) || (it.contains('.') && it.contains('/')) }
             .map { it.trimEnd('.', ',', ';', '!', '?') }
             .filter { !ADVERT.containsMatchIn(it) }
-            .distinct().take(60)
+            .distinctBy { linkKey(it) }.take(60)
+    }
+    // the same post whatever way its link was written (twitter.com or x.com, with or without "www.", a share code or a slash at the end):
+    // a link pasted twice in one command gives its cards once, and a file already saved is known again
+    fun linkKey(u: String): String {
+        X_POST.find(u)?.let { return "x:" + it.groupValues[2] }
+        YT_ID.find(u)?.let { return "yt:" + it.groupValues[1] }
+        IG_POST.find(u)?.let { return "ig:" + it.groupValues[2] }
+        return runCatching {
+            val x = java.net.URI(u)
+            val h = x.host.orEmpty().lowercase().removePrefix("www.").removePrefix("m.")
+            // TikTok's own addresses carry only share codes after "?"; any other site keeps them (they can name the file)
+            h + x.rawPath.orEmpty().trimEnd('/') + (if (TT.containsMatchIn(u) || x.rawQuery == null) "" else "?" + x.rawQuery)
+        }.getOrDefault(u)
     }
     private val ADVERT = Regex("^https?://(?:www\\.)?tiktok\\.com/tiktoklite/?$", RegexOption.IGNORE_CASE)
     // "/folder/download": where the file goes (download, music, movies, pictures or dcim); "" when none was typed, so the usual folder of its kind is used

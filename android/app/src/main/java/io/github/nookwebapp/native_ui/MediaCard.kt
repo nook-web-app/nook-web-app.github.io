@@ -24,8 +24,20 @@ class MediaDl {
     fun exists(app: AppState, id: String): Boolean = app.s.chats.any { c -> c.msgs.any { it.id == id } }
     class St(val progress: Float, val saved: String?, val error: String?)
     val state = mutableStateMapOf<String, St>()
-    fun saved(ctx: android.content.Context, id: String): String? = state[id]?.saved ?: ctx.getSharedPreferences("mdl", 0).getString(id, null)
-    fun keep(ctx: android.content.Context, id: String, uri: String) { ctx.getSharedPreferences("mdl", 0).edit().putString(id, uri).apply() }
+    // a file is also remembered by its link (and its place in the post and its size), so the same link pasted again another day shows
+    // "Open" at once instead of being downloaded twice; a file deleted from the phone since then can be downloaded again
+    private fun linkKey(card: org.json.JSONObject?): String? = card?.optString("u")?.takeIf { it.isNotEmpty() }?.let { "L|" + MediaGrab.linkKey(it) + "|" + card.optInt("n") + "|" + card.optString("q") }
+    fun saved(ctx: android.content.Context, id: String, card: org.json.JSONObject? = null): String? {
+        state[id]?.saved?.let { return it }
+        val p = ctx.getSharedPreferences("mdl", 0)
+        p.getString(id, null)?.let { return it }
+        val u = linkKey(card)?.let { p.getString(it, null) } ?: return null
+        val there = runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(u), "r")?.use { true } ?: false }.getOrDefault(false)
+        return if (there) u else null
+    }
+    fun keep(ctx: android.content.Context, id: String, uri: String, card: org.json.JSONObject? = null) {
+        ctx.getSharedPreferences("mdl", 0).edit().putString(id, uri).apply { linkKey(card)?.let { putString(it, uri) } }.apply()
+    }
 }
 
 private fun clock(sec: Int) = if (sec <= 0) "" else if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
@@ -41,7 +53,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
     val card = m.mcard ?: return
     val shape = RoundedCornerShape(Rad.bubble)
     val st = app.mdl.state[m.id]
-    val saved = remember(m.id, st?.saved) { ctx?.let { app.mdl.saved(it, m.id) } }
+    val saved = remember(m.id, st?.saved) { ctx?.let { app.mdl.saved(it, m.id, card) } }
     val busy = st != null && st.saved == null && st.error == null
     val of = if (card.optInt("c") > 1) (card.optInt("n") + 1).toString() + "/" + card.optInt("c") else ""
     val meta = listOf(MediaGrab.siteName(card.optString("s"), card.optString("u")), of, clock(card.optInt("d")), MediaGrab.sizeText(card.optLong("z"))).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -87,7 +99,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                                     app.mdl.state[key] = MediaDl.St(p, null, null); Keep.progress(ctx, key, title, (p * 100).toInt())
                                 }
                             }
-                            app.mdl.keep(ctx, key, got.uri.toString())
+                            app.mdl.keep(ctx, key, got.uri.toString(), card)
                             app.mdl.state[key] = MediaDl.St(1f, got.uri.toString(), null)
                             app.say(got.note ?: "Saved in your gallery")
                         } catch (e: kotlinx.coroutines.CancellationException) {

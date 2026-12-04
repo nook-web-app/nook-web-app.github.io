@@ -18,7 +18,7 @@ const sb = { crypto: require("crypto").webcrypto, TextEncoder, TextDecoder, Blob
 sb.window.crypto = sb.crypto;
 vm.createContext(sb);
 const load = (...starts) => vm.runInContext(starts.map(grab).join("\n") + "\n", sb);
-load("const TRACKING", "const PLAIN_HOSTS", "function cleanUrl(", "function rich(", "const cleanText", "const firstUrl", "const hostOf", "const ytId");
+load("const TRACKING", "const PLAIN_HOSTS", "function cleanUrl(", "function rich(", "const ADVERT_LINK", "const dropShareJunk", "const cleanText", "const firstUrl", "const hostOf", "const ytId");
 load("const CRCT", "function crc32(", "function makeZip(", "const extOf", "const safeName");
 load("const E2E_ALG", "const toB64", "const fromB64", "const KDF_ITERS", "const kbV2", "async function recoveryKey(", "const kbAad", "async function sealKeyBackup(", "async function openKeyBackup(");
 load("async function noteOpen(", "async function noteSeal(");
@@ -65,6 +65,9 @@ const flat = arr => Array.from(arr).map(x => typeof x === "string" ? x : x.tag =
     assert.strictEqual(run('ytId("https://youtu.be/dQw4w9WgXcQ")'), "dQw4w9WgXcQ");
     assert.strictEqual(run('ytId("https://example.com")'), null);
     assert.strictEqual(run('cleanText("x https://a.com/?fbclid=1) y")'), "x https://a.com/) y");
+    // a share text is known by its advert link: only the real links stay, each once, whatever the words
+    assert.strictEqual(run('cleanText("https://vm.tiktok.com/A/ This post is shared via TikTok Lite. Download TikTok Lite to enjoy more posts: https://www.tiktok.com/tiktoklitehttps://vm.tiktok.com/A/ Otro texto: https://www.tiktok.com/tiktoklite")'), "https://vm.tiktok.com/A/");
+    assert.strictEqual(run('cleanText("look https://x.com/a/status/1 ok")'), "look https://x.com/a/status/1 ok");
   });
   await t("makeZip writes a valid stored zip (entries, sizes, crc32)", async () => {
     assert.strictEqual(run("crc32(new TextEncoder().encode('123456789'))"), 0xCBF43926);

@@ -28,6 +28,9 @@ window.addEventListener("error", e => setTimeout(() => startFail(String((e && e.
 window.addEventListener("unhandledrejection", e => setTimeout(() => startFail(String((e && e.reason && e.reason.message) || "")), 300));
 setTimeout(() => startFail("Check your connection."), 12000);
 const SB_URL = "https://dekvjxjwjknfydswkihy.supabase.co";
+// the server functions run in Mumbai, next to the database: run anywhere else, each of their many database calls crosses the world
+// (a sign in took 5 to 8 seconds that way, about 1 second here)
+const fnUrl = name => SB_URL + "/functions/v1/" + name + "?forceFunctionRegion=ap-south-1";
 // only the public columns of a profile are read; the moderation flags are not visible to other people
 const ACC_COLS = "id, username, display_name, bio, avatar, banner, banner_theme, public_key, deactivated, handle_changed_at, pinned_post_id, created_at";
 const SB_KEY = "sb_publishable_ElNJuivxIuEblSs6m29qcg_xIipD9FJ";
@@ -320,7 +323,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.44";
+const APP_VERSION = "3.49.45";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1285,7 +1288,7 @@ async function getFocus(url, img) {
     try {
       const { data } = await sb.auth.getSession();
       const tok = data && data.session ? data.session.access_token : null;
-      const r = await fetch(SB_URL + "/functions/v1/focus", { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify({ url: img }), signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
+      const r = await fetch(fnUrl("focus"), { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify({ url: img }), signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
       if (!r.ok) return null;
       const j = await r.json();
       return j && Number.isFinite(j.x) && Number.isFinite(j.y) ? { x: j.x, y: j.y } : null;
@@ -2536,7 +2539,7 @@ const zOn = () => isOwner();
 async function zFetch(body) {
   const { data } = await sb.auth.getSession();
   const tok = data && data.session ? data.session.access_token : null;
-  return fetch(SB_URL + "/functions/v1/zenith", { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) , signal: AbortSignal.timeout ? AbortSignal.timeout(body.stream ? 90000 : 25000) : undefined });
+  return fetch(fnUrl("zenith"), { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) , signal: AbortSignal.timeout ? AbortSignal.timeout(body.stream ? 90000 : 25000) : undefined });
 }
 const zNow = s => s + " Never use line breaks. Write everything as one paragraph. Current local time: " + new Date().toLocaleString([], { dateStyle: "full", timeStyle: "short" }) + ". Only use it when the time or date is really needed, never bring it up on your own. The user's time zone is " + Intl.DateTimeFormat().resolvedOptions().timeZone + ", which tells you roughly where they live: use it when a place name could mean several places, and never bring it up on your own.";
 async function zStream(history, onText) {
@@ -4804,12 +4807,16 @@ function changeEmailV() {
       if (!e) return "Type the new email";
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return "That email does not look real";
       if (e === (sbUser.email || "").toLowerCase()) return "That is already your email";
-      const { error } = await sb.auth.updateUser({ email: e }, { emailRedirectTo: location.origin + location.pathname });
-      if (error) {
-        const c = error.code || "", m = error.message || "";
+      // through the signin function, which holds back a device that signed in less than a day ago (the database refuses any other way)
+      const r = await callFn("signin", { action: "email", email: e, redirectTo: location.origin + location.pathname });
+      if (!r.ok) {
+        const b = r.body || {}, c = b.code || "", m = b.message || "";
+        if (b.code === "new_device") return m;
+        if (b.error === "same_email") return "That is already your email";
+        if (b.error === "bad_email") return "That email does not look real";
         if (c === "email_exists" || c === "user_already_exists" || /already (been )?registered/i.test(m)) return "That email is already used by another account";
-        if (c === "over_email_send_rate_limit" || error.status === 429) return "Too many emails were sent. Wait a few minutes and try again";
-        return authMsg(error);
+        if (c === "over_email_send_rate_limit" || r.status === 429) return "Too many emails were sent. Wait a few minutes and try again";
+        return failText(r, "Could not send the link. Try again");
       }
       sent = e;
       watchEmailChange(e);
@@ -5028,7 +5035,7 @@ function bannedDownload() {
       m.act.disabled = true;
       msg.textContent = "Checking...";
       try {
-        const r = await fetch(SB_URL + "/functions/v1/ban-export", { signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined, method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY }, body: JSON.stringify({ email: e, password: pw.value }) });
+        const r = await fetch(fnUrl("ban-export"), { signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined, method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY }, body: JSON.stringify({ email: e, password: pw.value }) });
         let j = null;
         try { j = await r.json(); } catch (x) {}
         if (!r.ok || !j) { msg.textContent = j && j.error === "locked" ? lockedMsg(j.until) : (j && j.error) || "Could not get your data. Try again later."; return; }
@@ -5697,7 +5704,7 @@ async function linkSavedAccounts(newId, newToken) {
     }));
     // written onto the list as it is now, so accounts added while this ran are not lost
     if (rotated.size) await withList(async () => acctPut("list", (await acctList()).map(x => rotated.has(x.id) ? Object.assign({}, x, { rt: rotated.get(x.id) }) : x)));
-    await fetch(SB_URL + "/functions/v1/link-accounts", { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, authorization: "Bearer " + mine.access_token }, body: JSON.stringify({ tokens }) });
+    await fetch(fnUrl("link-accounts"), { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, authorization: "Bearer " + mine.access_token }, body: JSON.stringify({ tokens }) });
   } catch (e) {}
 }
 // a linked account that is not on this phone yet: its password opens it here
@@ -6217,6 +6224,7 @@ function authMsg(error) {
 function setpwMsg(r) {
   const e = r.body && r.body.error;
   if (e === "wrong_password") return "Current password is wrong" + (r.body.left > 0 ? ". " + r.body.left + (r.body.left === 1 ? " try" : " tries") + " left before a wait" : "");
+  if (e === "setpw_failed" && r.body.code === "new_device") return r.body.message;
   if (e === "setpw_failed") return authMsg({ code: r.body.code, message: r.body.message });
   if (e === "no_password") return "Enter your current password";
   if (e === "not_signed_in") return "You are signed out. Sign in again";
@@ -6266,7 +6274,7 @@ async function callFn(name, body, token) {
   try {
     const { data } = await sb.auth.getSession();
     const tok = token || (data && data.session ? data.session.access_token : null);
-    const r = await fetch(SB_URL + "/functions/v1/" + name, { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined });
+    const r = await fetch(fnUrl(name), { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined });
     let j = null;
     try { j = await r.json(); } catch (e) {}
     return { ok: r.ok, status: r.status, body: j || {} };
@@ -8756,6 +8764,12 @@ async function boot() {
   // a reset that was left half way (the page was closed before the new password was saved) opens again, for an hour; after that the session is ended
   if (!RECOVERY && sbUser) { let open = 0; try { open = Number(localStorage.getItem("nook-reset-open")) || 0; } catch (e) {} if (open) { if (Date.now() - open < 3600000) RECOVERY = true; else { try { localStorage.removeItem("nook-reset-open"); } catch (e) {} sb.auth.signOut().catch(() => {}).then(() => location.reload()); return; } } }
   if (RECOVERY && sbUser) newPasswordModal();
+  // "This wasn't me" in an alert email: the password screen when signed in here, else the reset screen
+  else if (new URLSearchParams(location.search).get("go") === "secure") {
+    try { const q = new URLSearchParams(location.search); q.delete("go"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}
+    if (sbUser && !ageHeld) { changePassV(); setTimeout(() => { try { toast("Change your password to lock out whoever did it"); } catch (e) {} }, 600); }
+    else if (!sbUser) recoverModal("");
+  }
   // (a link that did not work is told by takeHashLogin, signed in or not)
   if (!sbUser || ageHeld) return;
   takeShared().catch(() => {});

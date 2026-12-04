@@ -232,7 +232,7 @@ fun signinMsg(r: Fn): String {
 }
 fun setpwMsg(r: Fn): String = when (r.body.optString("error")) {
     "wrong_password" -> "Current password is wrong" + left(r.body).let { if (it.isEmpty()) "" else "." + it.removeSuffix(".") }
-    "setpw_failed" -> authMsg(r.body.optString("code"), r.body.optString("message"))
+    "setpw_failed" -> if (r.body.optString("code") == "new_device") r.body.optString("message") else authMsg(r.body.optString("code"), r.body.optString("message"))
     "no_password" -> "Enter your current password"
     "not_signed_in" -> "You are signed out. Sign in again"
     else -> failText(r, "Could not change the password. Try again")
@@ -535,6 +535,7 @@ suspend fun Online.changeEmail(cur: String, email: String, verified: Boolean = f
     val err = Sb.updateEmail(e) ?: run { app.say("Confirmation link sent to $e. Open it to finish"); watchEmailChange(e); return null }
     return when {
         err.status == 0 -> "Could not reach Nook. Check your connection"
+        err.code == "new_device" || err.code == "same_email" -> err.message
         err.code == "email_exists" || err.code == "user_already_exists" || Regex("already (been )?registered", RegexOption.IGNORE_CASE).containsMatchIn(err.message) -> "That email is already used by another account"
         err.code == "over_email_send_rate_limit" || err.status == 429 -> "Too many emails were sent. Wait a few minutes and try again"
         else -> authMsg(err.code, err.message, err.status)

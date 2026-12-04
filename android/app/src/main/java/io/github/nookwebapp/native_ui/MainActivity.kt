@@ -235,6 +235,13 @@ class MainActivity : ComponentActivity() {
             else if (v.startsWith("user:") && Regex("^[0-9a-f-]{36}$", RegexOption.IGNORE_CASE).matches(v.substring(5))) app.go(Route.User(v.substring(5)))
         }
         val data = i.data
+        // "This wasn't me" in an alert email: the password screen when signed in here, else the reset screen
+        if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/secure") == true) {
+            setIntent(Intent())
+            if (Sb.user != null) { app.panels.add(Panel.ChangePassword); app.say("Change your password to lock out whoever did it") }
+            else app.panels.add(Panel.Recover(""))
+            return
+        }
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/reset") == true) {
             setIntent(Intent())
             val frag = android.net.Uri.parse("x://y?" + (data.fragment ?: ""))

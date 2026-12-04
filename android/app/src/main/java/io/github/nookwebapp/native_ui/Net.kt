@@ -201,20 +201,16 @@ object Sb {
         return j
     }
 
-    // updateUser({ email }): the login server sends the confirmation link
+    // an email change goes through the signin function, which holds back a device that signed in less than a day ago (the database
+    // refuses an email change asked for any other way); the login server then sends the confirmation link
     suspend fun updateEmail(email: String, redirect: String = "https://nook-web-app.github.io/reset/?rn=email"): Err? {
-        val tok = token() ?: return Err("", "not signed in", 401)
-        return withContext(Dispatchers.IO) {
-            try {
-                val req = Request.Builder().url("$SB_URL/auth/v1/user?redirect_to=" + java.net.URLEncoder.encode(redirect, "UTF-8")).header("apikey", SB_KEY).header("Authorization", "Bearer $tok")
-                    .put(JSONObject().put("email", email).toString().toRequestBody(JSON_T)).build()
-                http.newCall(req).execute().use { res ->
-                    if (res.isSuccessful) null else {
-                        val j = runCatching { JSONObject(res.body?.string() ?: "{}") }.getOrNull() ?: JSONObject()
-                        Err(j.optString("error_code", j.optString("code")), j.optString("msg", j.optString("message")), res.code)
-                    }
-                }
-            } catch (e: Exception) { Err("", "network", 0) }
+        val r = fn("signin", JSONObject().put("action", "email").put("email", email).put("redirectTo", redirect))
+        if (r.ok) return null
+        val b = r.body
+        return when {
+            b.optString("code") == "new_device" -> Err("new_device", b.optString("message"), r.status)
+            b.optString("error") == "same_email" -> Err("same_email", "That is already your email", r.status)
+            else -> Err(b.optString("code").ifEmpty { b.optString("error") }, b.optString("message"), r.status)
         }
     }
 
@@ -355,7 +351,7 @@ object Sb {
         try {
             // an empty token means the call is made without any login (the banned page)
             val tok = token ?: token()
-            val b = Request.Builder().url("$SB_URL/functions/v1/$name").header("apikey", SB_KEY).post(body.toString().toRequestBody(JSON_T))
+            val b = Request.Builder().url("$SB_URL/functions/v1/$name?forceFunctionRegion=ap-south-1").header("apikey", SB_KEY).post(body.toString().toRequestBody(JSON_T))
             if (!tok.isNullOrEmpty()) b.header("Authorization", "Bearer $tok")
             http.newBuilder().callTimeout(timeoutS, TimeUnit.SECONDS).build().newCall(b.build()).go { res ->
                 val j = runCatching { JSONObject(res.body?.string() ?: "") }.getOrNull() ?: JSONObject()
@@ -368,7 +364,7 @@ object Sb {
     suspend fun fnRaw(name: String, body: JSONObject, timeoutS: Long = 90, onLine: ((String) -> Unit)? = null): Pair<Int, String> = withContext(Dispatchers.IO) {
         try {
             val tok = token()
-            val b = Request.Builder().url("$SB_URL/functions/v1/$name").header("apikey", SB_KEY).post(body.toString().toRequestBody(JSON_T))
+            val b = Request.Builder().url("$SB_URL/functions/v1/$name?forceFunctionRegion=ap-south-1").header("apikey", SB_KEY).post(body.toString().toRequestBody(JSON_T))
             if (tok != null) b.header("Authorization", "Bearer $tok")
             http.newBuilder().callTimeout(timeoutS, TimeUnit.SECONDS).readTimeout(timeoutS, TimeUnit.SECONDS).build().newCall(b.build()).go { res ->
                 if (onLine == null || !res.isSuccessful) return@go res.code to (res.body?.string() ?: "")

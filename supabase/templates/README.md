@@ -1,10 +1,15 @@
 # Nook email templates
 
-Only two emails are sent by Nook: changing the email address and resetting the password (from the two-step sign-in page).
-Supabase sends them; they are set by hand in the dashboard (pushing them from here would overwrite other auth settings):
-Supabase dashboard > Authentication > Emails > Templates. Paste the subject and the whole file as the body.
+Nook sends two emails with a link (changing the email address, resetting the password from the two-step sign-in page) and four alerts (password changed, email changed, a sign-in method added or removed).
+They are set by the GitHub Actions workflow `Email templates` (.github/workflows/emails.yml) on every push that changes this folder;
+it sends only these fields, so other auth settings stay. It needs custom SMTP (the free plan refuses templates with Supabase's own sender):
+the project sends through the Gmail account nook.mailbot (an app password, entered in the dashboard).
 
-| Template in the dashboard | File | Subject |
+| Template | File | Subject |
 |---|---|---|
 | Change email address | change-email.html | Confirm your new Nook email |
 | Reset password | reset-password.html | Reset your Nook password |
+| Password changed (alert) | password-changed.html | Your Nook password was changed |
+| Email address changed (alert) | email-changed.html | Your Nook email was changed |
+| Identity linked (alert) | signin-linked.html | A new sign in method was added to Nook |
+| Identity unlinked (alert) | signin-removed.html | A sign in method was removed from Nook |

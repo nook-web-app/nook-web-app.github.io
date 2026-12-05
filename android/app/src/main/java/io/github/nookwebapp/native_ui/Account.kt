@@ -241,11 +241,29 @@ fun pwBytes(v: String) = v.toByteArray().size
 val EMAIL_RE = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")
 const val PWNED_MSG = "That password was found in a data leak. Pick another one"
 
+// ---- the second step: every sign in and every change to the login asks for a code (withCode() in app.js) ----
+
+// The server answers need_code (via "app": the authenticator app's code; via "email": it just emailed one). A panel then asks for it and
+// sends the same request again with it; the answer is the server's final one, or null when the person closed the panel.
+suspend fun Online.withCode(name: String, body: JSONObject, token: String? = null): Fn? {
+    val r = Sb.fn(name, body, token)
+    if (r.body.optString("error") != "need_code") return r
+    val done = kotlinx.coroutines.CompletableDeferred<Fn?>()
+    app.panels.add(Panel.Code(r.body, send = { code -> Sb.fn(name, JSONObject(body.toString()).put("code", code), token) }, resend = { Sb.fn(name, body, token) }, done = done))
+    return done.await()
+}
+fun codeLead(b: JSONObject): String = if (b.optString("via") == "app") "Type the 6 digit code from your authenticator app." else "We emailed a code to " + b.optString("to").ifEmpty { "you" } + ". Type it here."
+
 // ---- signing in and making an account (authV) ----
 
 // sign in with email and password; the answer is the line to show, or null when the app went on to the home page
 suspend fun Online.signIn(email: String, pw: String): String? {
-    val r = Sb.fn("signin", JSONObject().put("email", email).put("password", pw))
+    val r = withCode("signin", JSONObject().put("email", email).put("password", pw)) ?: return ""
+    return signedIn(r, email, pw)
+}
+
+// the answer of a sign in (with its second step done): the session is kept and the app opens
+suspend fun Online.signedIn(r: Fn, email: String, pw: String, fresh: Boolean = false): String? {
     if (r.body.optString("error") == "banned") { showBanned(email); return null }
     if (!r.ok) return signinMsg(r)
     val ss = r.body.optJSONObject("session") ?: return "Could not sign in. Try again"
@@ -260,7 +278,7 @@ suspend fun Online.signIn(email: String, pw: String): String? {
                 if (rr.data == true) app.notice = "Welcome back. Your account was restored"
                 Sb.rpc("set_my_deactivated", JSONObject().put("flag", false))
             }
-            val b = async { runCatching { loginBackup(pw, fast = true) } }
+            val b = async { runCatching { if (fresh) loginBackup(pw) else loginBackup(pw, fast = true) } }
             a.await(); b.await()
         }
     }
@@ -273,9 +291,10 @@ suspend fun Online.signUp(name: String, user: String, email: String, pw: String)
     // the name of the AI is not for anybody else, in any letter case
     if (user.lowercase() == "zenith") return "That username is taken"
     if (Sb.get(Q("accounts").select("id").eq("username", user)).one != null) return "That username is taken"
-    val sr = Sb.fn("signin", JSONObject().put("action", "signup").put("email", email).put("password", pw))
+    val sr = Sb.fn("signin", JSONObject().put("action", "signup").put("email", email).put("password", pw).put("username", user).put("display_name", name))
     if (!sr.ok) return if (sr.body.optString("error") == "signup_failed") authMsg(sr.body.optString("code"), sr.body.optString("message"), sr.body.optInt("status")) else signinMsg(sr)
-    val ss = sr.body.optJSONObject("session") ?: return "Check your email to confirm, then sign in"
+    // the email has to be confirmed first: the server makes the profile at the first sign in after that
+    val ss = sr.body.optJSONObject("session") ?: run { app.panels.add(Panel.CheckEmail(email, pw, name, user)); return "" }
     val got = Sb.takeSession(ss.optString("access_token"), ss.optString("refresh_token")) ?: return "Could not sign in. Try again"
     val ins = Sb.insert("accounts", JSONObject().put("id", got.user.id).put("username", user).put("display_name", name))
     if (!ins.ok) {
@@ -389,7 +408,7 @@ suspend fun Online.infoForSession(access: String, id: String): JSONObject? {
 // addAccountModal(): another account goes into the list; the open one stays open
 suspend fun Online.addAccount(email: String, pw: String): String? {
     val cur = Sb.user ?: return "Sign in first"
-    val r = Sb.fn("signin", JSONObject().put("email", email).put("password", pw))
+    val r = withCode("signin", JSONObject().put("email", email).put("password", pw)) ?: return ""
     if (r.body.optString("error") == "banned") return "That account is banned"
     if (!r.ok) return signinMsg(r)
     val ss = r.body.optJSONObject("session") ?: return "Could not sign in. Try again"
@@ -409,10 +428,10 @@ suspend fun Online.newAccount(name: String, user: String, email: String, pw: Str
     if (user.lowercase() == "zenith") return "That username is taken"
     if (Sb.get(Q("accounts").select("id").eq("username", user)).one != null) return "That username is taken"
     if (pwned(pw)) return PWNED_MSG
-    val sr = Sb.fn("signin", JSONObject().put("action", "signup").put("email", email).put("password", pw))
+    val sr = Sb.fn("signin", JSONObject().put("action", "signup").put("email", email).put("password", pw).put("username", user).put("display_name", name))
     if (sr.status == 0) return "Could not reach Nook. Check your connection"
     if (!sr.ok) return if (sr.body.optString("error") == "signup_failed") authMsg(sr.body.optString("code"), sr.body.optString("message"), sr.body.optInt("status")) else signinMsg(sr)
-    val ss = sr.body.optJSONObject("session") ?: return "Check your email to confirm, then add it with Add account"
+    val ss = sr.body.optJSONObject("session") ?: return "Account created. Check $email and tap the link, then add it with Add account"
     val at = ss.optString("access_token"); val rt = ss.optString("refresh_token")
     val id = jwtSub(at) ?: return "Could not set it up. Try again"
     // a separate login, so the account that is open keeps its own
@@ -442,7 +461,7 @@ suspend fun Online.linkSavedAccounts(newId: String, newToken: String?) {
 
 // linkedLoginModal(): a linked account that is not on this phone yet opens here with its password
 suspend fun Online.linkedLogin(x: SavedAcct, pw: String): String? {
-    val r = Sb.fn("signin", JSONObject().put("action", "linked").put("target", x.id).put("password", pw))
+    val r = withCode("signin", JSONObject().put("action", "linked").put("target", x.id).put("password", pw)) ?: return ""
     if (r.status == 0) return "Could not reach Nook. Check your connection"
     if (r.body.optString("error") == "banned") return "That account is banned"
     if (!r.ok) return if (r.body.optString("error") == "not_linked") "That account is not linked anymore" else signinMsg(r)
@@ -517,7 +536,7 @@ suspend fun Online.changePassword(cur: String, nw0: String, again0: String): Str
     if (nw != again) return "New passwords do not match"
     if (nw == cur.trim()) return "Pick a different password"
     if (pwned(nw)) return PWNED_MSG
-    val pr = Sb.fn("signin", JSONObject().put("action", "setpw").put("current", cur).put("password", nw))
+    val pr = withCode("signin", JSONObject().put("action", "setpw").put("current", cur).put("password", nw)) ?: return "Not changed: it needs the code"
     if (pr.status == 0) return "Could not reach Nook. Check your connection"
     if (!pr.ok) return setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
@@ -532,7 +551,15 @@ suspend fun Online.changeEmail(cur: String, email: String, verified: Boolean = f
     if (!EMAIL_RE.matches(e)) return "That email does not look real"
     if (e == (Sb.user?.email ?: "").lowercase()) return "That is already your email"
     if (!verified) verifyPassword(cur)?.let { return it }
-    val err = Sb.updateEmail(e) ?: run { app.say("Confirmation link sent to $e. Open it to finish"); watchEmailChange(e); return null }
+    // through the signin function, which holds back a device that signed in less than a day ago and asks for the second step
+    val r = withCode("signin", JSONObject().put("action", "email").put("email", e).put("redirectTo", "https://nook-web-app.github.io/reset/?rn=email")) ?: return "Not changed: it needs the code"
+    if (r.ok) { app.say("Confirmation link sent to $e. Open it to finish"); watchEmailChange(e); return null }
+    val b = r.body
+    val err = when {
+        b.optString("code") == "new_device" -> Err("new_device", b.optString("message"), r.status)
+        b.optString("error") == "same_email" -> Err("same_email", "That is already your email", r.status)
+        else -> Err(b.optString("code").ifEmpty { b.optString("error") }, b.optString("message"), r.status)
+    }
     return when {
         err.status == 0 -> "Could not reach Nook. Check your connection"
         err.code == "new_device" || err.code == "same_email" -> err.message
@@ -588,7 +615,7 @@ suspend fun Online.setNewPassword(pw: String, pw2: String): String? {
     if (pwBytes(pw) > 72) return "New password is too long (72 bytes at most)"
     if (pw != pw2) return "New passwords do not match"
     if (pwned(pw)) return PWNED_MSG
-    val pr = Sb.fn("signin", JSONObject().put("action", "setpw").put("password", pw))
+    val pr = withCode("signin", JSONObject().put("action", "setpw").put("password", pw)) ?: return "Not changed: it needs the code"
     if (pr.status == 0) return "Could not reach Nook. Check your connection"
     if (!pr.ok) return if (pr.body.optString("error") == "no_password") "This link has run out. Ask for a new one" else setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
@@ -596,6 +623,23 @@ suspend fun Online.setNewPassword(pw: String, pw2: String): String? {
     val kr = runCatching { loginBackup(pw, reseal = true) }.getOrDefault("fail")
     app.say(if (kr == "fail") "Password changed. Your message key could not be saved with it" else "Password changed")
     restart()
+    return null
+}
+
+// "This wasn't me" on a device that is still signed in: a new password without the current one, after the second step; every other
+// device is signed out
+suspend fun Online.securePassword(a0: String, b0: String): String? {
+    val a = a0.trim(); val b = b0.trim()
+    if (a.length < 8) return "New password needs 8 or more characters"
+    if (pwBytes(a) > 72) return "New password is too long (72 bytes at most)"
+    if (a != b) return "New passwords do not match"
+    if (pwned(a)) return PWNED_MSG
+    val pr = withCode("signin", JSONObject().put("action", "secure").put("password", a)) ?: return "Not changed: it needs the code"
+    if (pr.status == 0) return "Could not reach Nook. Check your connection"
+    if (!pr.ok) return setpwMsg(pr)
+    pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
+    val kr = runCatching { loginBackup(a, reseal = true) }.getOrDefault("fail")
+    app.say(if (kr == "fail") "Password changed and other devices signed out. Your message key could not be saved with it" else "Password changed. Every other device is signed out")
     return null
 }
 

@@ -215,7 +215,8 @@ suspend fun Online.passkeys(): List<JSONObject>? {
 // passkeyAdd(): this phone's fingerprint becomes a way to sign in to this account
 suspend fun Online.passkeyAdd(): Boolean {
     val a = app.activity?.get() ?: return false
-    val r = Sb.fn("passkey", JSONObject().put("action", "reg-start"))
+    // a new key opens the account without the password, so the second step comes first
+    val r = withCode("passkey", JSONObject().put("action", "reg-start")) ?: return false
     if (!r.ok) { app.say(if (r.body.optString("error") == "too_many") "You can save up to 5 keys. Remove one first" else "Could not start. Try again"); return false }
     val got = Passkey.createGoogle(app, r.body) ?: Passkey.create(a, r.body)
     if (got is Passkey.Got.No) { if (got.msg.isNotEmpty()) app.say(got.msg); return false }

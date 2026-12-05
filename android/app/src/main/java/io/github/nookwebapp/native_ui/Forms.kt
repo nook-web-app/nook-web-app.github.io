@@ -198,6 +198,94 @@ fun ChangeEmailPanel(app: AppState, p: Panel) {
     }
 }
 
+// askCode() of app.js: the code of the second step. A wrong code keeps the panel open; closing it answers null
+@Composable
+fun CodePanel(app: AppState, p: Panel.Code) {
+    val viaApp = p.info.optString("via") == "app"
+    var code by remember { mutableStateOf("") }
+    var lead by remember { mutableStateOf(codeLead(p.info)) }
+    var note by remember { mutableStateOf(if (!viaApp && p.info.has("sent") && !p.info.optBoolean("sent")) "A code was sent less than a minute ago. Use that one, or wait a moment and tap Send a new code" else "") }
+    var sending by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { if (!p.done.isCompleted) p.done.complete(null) } }
+    Form(p, "Is it you?", "Continue", onCancel = { p.done.complete(null) }, run = {
+        val cc = code.replace(Regex("\\s+"), "")
+        if (!Regex("^\\d{6,10}$").matches(cc)) return@Form if (viaApp) "Type the 6 digit code from the app" else "Type the code from the email"
+        note = ""
+        val r = p.send(cc)
+        val b = r.body
+        when (b.optString("error")) {
+            "wrong_code" -> "That code is wrong." + b.optInt("left").let { if (it > 0) " $it" + (if (it == 1) " try" else " tries") + " left before a wait" else "" }
+            "code_expired" -> "That code ran out or was already used. Tap Send a new code"
+            "need_code" -> { lead = codeLead(b); "" }
+            "locked" -> lockedMsg(b.optStr("until"))
+            else -> { p.done.complete(r); null }
+        }
+    }) {
+        Note(lead)
+        Field(code, { code = it.filter { ch -> ch.isDigit() || ch == ' ' }.take(11) }, if (viaApp) "6 digit code" else "Code from the email", border = true)
+        if (note.isNotEmpty()) Msg(note)
+        if (!viaApp) Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.tap {
+                if (!sending) { sending = true; app.scope.launch {
+                    try {
+                        val r = p.resend(); val b = r.body
+                        note = if (b.optString("error") == "need_code") (if (b.has("sent") && !b.optBoolean("sent")) "Wait a minute, then tap Send a new code again" else "New code sent. Check your email") else if (r.ok) "" else failText(r, "Could not send a new code. Try again")
+                    } finally { sending = false }
+                } }
+            }.vpad(8.dp)) { T("Send a new code", Fs.md, color = LocalNook.current.muted) }
+        }
+    }
+}
+
+// secureModal(): "This wasn't me" in an alert email, on a device that is still signed in
+@Composable
+fun SecurePanel(app: AppState, p: Panel) {
+    IgnoreCoveredTouches()
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    Form(p, "Lock your account", "Save", run = { app.on.securePassword(a, b) }) {
+        Note("Choose a new password. Every other device gets signed out.")
+        PwField(a, { a = it }, "New password"); Gap(); PwField(b, { b = it }, "New password again")
+    }
+}
+
+// confirmWait(): after signing up, the link in the email confirms it; the panel signs in when the link opens the app (or the button is
+// tapped), and checks quietly every 20 seconds for 10 minutes
+@Composable
+fun CheckEmailPanel(app: AppState, p: Panel.CheckEmail) {
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf(false) }
+    val tryIn: suspend (Boolean) -> Unit = tryIn@{ byHand ->
+        if (busy || gone) return@tryIn
+        busy = true
+        try {
+            val body = org.json.JSONObject().put("email", p.email).put("password", p.pw)
+            val r = Sb.fn("signin", body)
+            when (r.body.optString("error")) {
+                "not_confirmed" -> if (byHand) note = "Not confirmed yet. Tap the link in the email first"
+                // the rest runs on the app's scope: closing this panel ends the panel's own work
+                "need_code" -> { gone = true; app.closePanel(p); app.scope.launch { val r2 = app.on.withCode("signin", body); if (r2 != null) app.on.signedIn(r2, p.email, p.pw, fresh = true)?.let { if (it.isNotEmpty()) app.say(it) } } }
+                else -> if (r.ok) { gone = true; app.closePanel(p); app.scope.launch { app.on.signedIn(r, p.email, p.pw, fresh = true)?.let { if (it.isNotEmpty()) app.say(it) } } } else if (byHand) note = signinMsg(r)
+            }
+        } finally { busy = false }
+    }
+    LaunchedEffect(app.confirmedAt) { if (app.confirmedAt > 0) tryIn(false) }
+    LaunchedEffect(Unit) { repeat(30) { delay(20_000); tryIn(false) } }
+    Modal("Check your email", "I confirmed it", enabled = !busy, onCancel = { gone = true; app.closePanel(p) }, onAction = { app.scope.launch { tryIn(true) } }) {
+        Note("We sent a link to " + p.email + ". Tap it to confirm, then come back here.")
+        Msg(note)
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.tap {
+                app.scope.launch {
+                    val r = Sb.fn("signin", org.json.JSONObject().put("action", "signup").put("email", p.email).put("password", p.pw).put("username", p.user).put("display_name", p.name))
+                    note = if (r.ok) "Sent again. Check your email (and the spam folder)" else if (r.status == 429) "Too many emails. Wait a few minutes and try again" else failText(r, "Could not send it again. Try again later")
+                }
+            }.vpad(8.dp)) { T("Send the email again", Fs.md, color = LocalNook.current.muted) }
+        }
+    }
+}
+
 // authenticatorSetup(): first the password, then the key is shown (and opens the authenticator app), then the code
 @Composable
 fun TotpSetupPanel(app: AppState, p: Panel) {

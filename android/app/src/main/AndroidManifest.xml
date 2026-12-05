@@ -35,7 +35,8 @@
             <!-- the link of a password reset email opens the app, which checks that it was asked for on this phone; the "This wasn't me" button of an alert email (/secure) opens the password screen -->
             <intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="nook-web-app.github.io" android:pathPrefix="/reset" />
-                <data android:pathPrefix="/secure" /></intent-filter>
+                <data android:pathPrefix="/secure" />
+                <data android:pathPrefix="/confirmed" /></intent-filter>
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
         <service android:name=".KeepService" android:exported="false" android:foregroundServiceType="dataSync" />

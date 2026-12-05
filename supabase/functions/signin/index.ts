@@ -222,7 +222,11 @@ Deno.serve(async (req) => {
       const step = await second(res.access_token, { id: uid, email }, code, true);
       if (step) { await dropLogin(res.access_token); return step; }
     }
-    if (!acc && au) await makeProfile(uid, (au.user_metadata || {}) as Record<string, unknown>);
+    if (!acc && au) {
+      await makeProfile(uid, (au.user_metadata || {}) as Record<string, unknown>);
+      // the confirmation link made a login of its own in the browser; only this one is kept
+      if (skip) await admin.auth.admin.signOut(res.access_token, "others").catch(() => {});
+    }
     return json({ session: { access_token: res.access_token, refresh_token: res.refresh_token } });
   } catch (_e) {
     return json({ error: "server" }, 500);
@@ -266,7 +270,7 @@ async function second(jwt: string, user: { id: string; email?: string }, code: s
     if (app) return json({ error: "need_code", via }, 400);
     const r = await fetch(URL_ + "/auth/v1/reauthenticate", { headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt } });
     // the login server sends at most one code a minute: the one sent just before still works
-    if (r.status === 429) return json({ error: "need_code", via, to, sent: false }, 400);
+    if (r.status === 429) return json({ error: "need_code", via, to, sent: false, wait: 60 }, 400);
     if (!r.ok) { console.error("signin reauthenticate", r.status, (await r.text()).slice(0, 200)); return json({ error: "server" }, 500); }
     return json({ error: "need_code", via, to, sent: true }, 400);
   }

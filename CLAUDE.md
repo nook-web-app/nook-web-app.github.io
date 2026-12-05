@@ -44,7 +44,9 @@ Nothing in this file is secret: the repository is public.
 - Secrets the functions need (edge function secrets in the dashboard): GEMINI_API_KEY, TAVILY_API_KEY, FCM_SERVICE_ACCOUNT, TOTP_ENC_KEY.
   The owner typed them with spaces in the names ("gemini api key", "web search api key", "firebase notification key", "encryption key"),
   so the code reads both spellings. Vault secrets in the database: nook_purge_secret, nook_vapid_private, gemini_api_key.
-- Auth settings are set in the dashboard, not in code: email confirmation is OFF (signup gives a session at once), site URL is the GitHub Pages address.
+- Auth settings are set in the dashboard, not in code: email confirmation is ON (the owner turned it on 2026-12-05), site URL is the GitHub Pages address.
+  Signup keeps the name and username on the login (want_username, want_name); the signin function makes the profile at the first sign in
+  after the link (that first sign in skips the second step when the email was confirmed less than an hour ago). The link goes to /confirmed/.
 - Emails: Supabase sends them through the Gmail account nook.mailbot (custom SMTP, app password set in the dashboard). The six templates live in
   `supabase/templates/` and the `Email templates` workflow sets them (only those fields) on every push that changes that folder.
 - pg_cron runs the timers (zenith tick every hour, replies every minute, moderation sweep). If Zenith stops answering, check `cron.job_run_details`.
@@ -54,6 +56,16 @@ Nothing in this file is secret: the repository is public.
 - Other people's text (posts, links, search results) is quoted between `<<<UNTRUSTED` and `UNTRUSTED>>>` so it cannot give him orders.
 - All his memory is in `zenith_docs` with kind `state` and doc ids with prefixes (`mind`, `notebook`, `ml:`, `pic:`, `cp:`, `reset3`). The table only allows kinds state, post, flag, chat.
 - Only the owner (`app_owner`) can use Zenith. With no owner row he does nothing.
+
+## Second step (2026-12-05)
+- Every password sign in (login, linked), password change (setpw), "This wasn't me" (secure: a new password without the current one),
+  email change and adding a passkey need a code: the authenticator app's code when the account has one, else an email code.
+  Without a code the server answers need_code (via app or email, and sends the email); the apps ask for it (withCode) and send again.
+  The email code is the login server's reauthentication code, checked by nook_code_check (supabase/second_factor.sql). A device that
+  passed it is not asked again for 10 minutes (nook_stepup). Passkey sign in needs no code.
+- nook_token_hook (custom access token hook) refuses a login made from an email link (otp, magiclink, recovery) that Nook did not ask for
+  just before (nook_session_tickets: the reset email and the passkey sign in grant one). Turned on or off with the "Auth hook" workflow.
+- The password rules (new device wait, once a week, no old password) are OFF at the owner's request (PW_RULES_OFF in signin) until they say.
 
 ## Security notes (audited with 20 checks; all fixed or accepted)
 - Accepted: signup does not verify the email address; DNS rebinding race in link previews (no safe fix on this host);

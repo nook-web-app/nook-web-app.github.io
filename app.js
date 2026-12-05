@@ -102,6 +102,8 @@ async function takeHashLogin() {
     setTimeout(() => { try { toast(sbUser ? "Your email is changed. Sign in with the new one from now on" : "Your email is changed. Sign in with the new one"); } catch (e) {} }, 1500);
     return;
   }
+  // the link of a "Confirm your email" email sent before /confirmed/ existed: the login in it is not used, the person signs in
+  if (p.get("type") === "signup") { setTimeout(() => { try { toast("Your email is confirmed. Sign in to finish"); } catch (e) {} }, 1200); return; }
   if (p.get("type") !== "recovery" || !p.get("access_token") || !p.get("refresh_token")) return;
   // fail closed: the link has to carry the nonce made when the reset was asked for on this phone
   if (!mine || !rn || rn.length !== mine.length || (() => { let d = 0; for (let i = 0; i < rn.length; i++) d |= rn.charCodeAt(i) ^ mine.charCodeAt(i); return d !== 0; })()) {
@@ -4788,8 +4790,8 @@ function changePassV() {
       if (pwBytes(nw) > 72) return "New password is too long (72 bytes at most)";
       if (nw === cur.trim()) return "Pick a different password";
       if (await pwnedPassword(nw)) return PWNED_MSG;
-      const pr = await callFn("signin", { action: "setpw", current: cur, password: nw }).catch(() => null);
-      if (!pr) return "Could not reach Nook. Check your connection";
+      const pr = await withCode("signin", { action: "setpw", current: cur, password: nw });
+      if (!pr) return "Not changed: it needs the code";
       if (!pr.ok) return setpwMsg(pr);
       await takeSession(pr);
       kr = await loginBackup(nw, { reseal: true });
@@ -4808,7 +4810,8 @@ function changeEmailV() {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return "That email does not look real";
       if (e === (sbUser.email || "").toLowerCase()) return "That is already your email";
       // through the signin function, which holds back a device that signed in less than a day ago (the database refuses any other way)
-      const r = await callFn("signin", { action: "email", email: e, redirectTo: location.origin + location.pathname });
+      const r = await withCode("signin", { action: "email", email: e, redirectTo: location.origin + location.pathname });
+      if (!r) return "Not changed: it needs the code";
       if (!r.ok) {
         const b = r.body || {}, c = b.code || "", m = b.message || "";
         if (b.code === "new_device") return m;
@@ -5232,6 +5235,36 @@ function recoverCodeModal(prefill) {
     }
   });
 }
+// "This wasn't me" in an alert email, on a device that is still signed in: a new password without the current one (whoever changed it
+// knows the old one, the real owner may not), after the second step; every other device is signed out
+function secureModal() {
+  const pw = pwField("New password", "new-password");
+  const pw2 = pwField("New password again", "new-password");
+  const msg = h("p", { class: "note", role: "alert" });
+  const m = modal({
+    title: "Lock your account",
+    action: "Save",
+    body: [h("p", { class: "note" }, "Choose a new password. Every other device gets signed out."), pw.wrap, pw2.wrap, msg],
+    onAction: async close => {
+      msg.textContent = "";
+      const nw = pw.input.value.trim();
+      if (nw.length < 8) { msg.textContent = "New password needs 8 or more characters"; return; }
+      if (pwBytes(nw) > 72) { msg.textContent = "New password is too long (72 bytes at most)"; return; }
+      if (nw !== pw2.input.value.trim()) { msg.textContent = "New passwords do not match"; return; }
+      m.act.disabled = true;
+      try {
+        if (await pwnedPassword(nw)) { msg.textContent = PWNED_MSG; return; }
+        const pr = await withCode("signin", { action: "secure", password: nw });
+        if (!pr) { msg.textContent = "Not changed: it needs the code"; return; }
+        if (!pr.ok) { msg.textContent = setpwMsg(pr); return; }
+        await takeSession(pr);
+        const kr = await loginBackup(nw, { reseal: true });
+        close();
+        toast(kr === "fail" ? "Password changed and other devices signed out. Your message key could not be saved with it" : "Password changed. Every other device is signed out");
+      } finally { m.act.disabled = false; }
+    }
+  });
+}
 // opened from the link in the reset email: the person is signed in just for this
 function newPasswordModal() {
   const pw = h("input", { class: "in", type: "password", placeholder: "New password", autocomplete: "new-password", "aria-label": "New password" });
@@ -5252,8 +5285,8 @@ function newPasswordModal() {
       m.act.disabled = true;
       try {
         if (await pwnedPassword(pw.value)) { msg.textContent = PWNED_MSG; return; }
-        const pr = await callFn("signin", { action: "setpw", password: pw.value }).catch(() => null);
-        if (!pr) { msg.textContent = "Could not reach Nook. Check your connection"; return; }
+        const pr = await withCode("signin", { action: "setpw", password: pw.value });
+        if (!pr) return;
         if (!pr.ok) { msg.textContent = pr.body && pr.body.error === "no_password" ? "This link has run out. Ask for a new one" : setpwMsg(pr); return; }
         await takeSession(pr);
         try { localStorage.removeItem("nook-reset-open"); } catch (e) {}
@@ -5562,10 +5595,10 @@ function newAccountModal() {
         const { data: taken } = await sb.from("accounts").select("id").eq("username", u).maybeSingle();
         if (taken) { say("That username is taken"); return; }
         if (await pwnedPassword(p)) { say(PWNED_MSG); return; }
-        const sr = await callFn("signin", { action: "signup", email: e, password: p }).catch(() => null);
+        const sr = await callFn("signin", { action: "signup", email: e, password: p, username: u, display_name: n }).catch(() => null);
         if (!sr) { say("Could not reach Nook. Check your connection"); return; }
         if (!sr.ok) { say(sr.body.error === "signup_failed" ? authMsg({ code: sr.body.code, message: sr.body.message, status: sr.body.status }) : signinMsg(sr)); return; }
-        if (!sr.body.session) { say("Check your email to confirm, then add it with Add account"); return; }
+        if (!sr.body.session) { close(); toast("Check " + e + " and tap the link. Then add the account with Add account"); return; }
         // a separate connection, so the account that is open keeps its own login
         const tmp = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
         const { data: sd, error: se } = await tmp.auth.setSession({ access_token: sr.body.session.access_token, refresh_token: sr.body.session.refresh_token });
@@ -5653,8 +5686,8 @@ function addAccountModal() {
       if (!e || !pass.value) { say("Enter the email and password"); return; }
       go1.disabled = true;
       try {
-        const r = await callFn("signin", { email: e, password: pass.value }).catch(() => null);
-        if (!r) { say("Could not reach Nook. Check your connection"); return; }
+        const r = await withCode("signin", { email: e, password: pass.value });
+        if (!r) return;
         if (r.body && r.body.error === "banned") { say("That account is banned"); return; }
         if (!r.ok) { say(signinMsg(r)); return; }
         const { data: u } = await sb.auth.getUser(r.body.session.access_token);
@@ -5733,8 +5766,8 @@ function linkedLoginModal(x) {
       if (!pw.input.value) { say("Enter the password"); return; }
       m.act.disabled = true;
       try {
-        const r = await callFn("signin", { action: "linked", target: x.id, password: pw.input.value }).catch(() => null);
-        if (!r) { say("Could not reach Nook. Check your connection"); return; }
+        const r = await withCode("signin", { action: "linked", target: x.id, password: pw.input.value });
+        if (!r) return;
         if (r.body && r.body.error === "banned") { say("That account is banned"); return; }
         if (!r.ok) { say(r.body && r.body.error === "not_linked" ? "That account is not linked anymore" : signinMsg(r)); return; }
         if (!(r.body && r.body.session)) { say("Could not sign in. Try again"); return; }
@@ -5906,6 +5939,51 @@ function hinted(input, max, rule, min, holder) {
   paint();
   return h("div", { class: "fldh" }, holder || input, hint);
 }
+// after signing up: the link in the email confirms it. The page signs in by itself when the person comes back to it (or taps the button);
+// the password stays only in this page's memory
+function confirmWait(email, pw, dn, u) {
+  const msg = h("p", { class: "note", role: "alert" });
+  let busy = false, gone = false, lastTry = 0;
+  const tryIn = async (byHand) => {
+    if (busy || gone) return;
+    busy = true; lastTry = Date.now(); m.act.disabled = true;
+    try {
+      const r = await callFn("signin", { email, password: pw });
+      const b = r.body || {};
+      if (b.error === "not_confirmed") { if (byHand) msg.textContent = "Not confirmed yet. Tap the link in the email first"; return; }
+      if (b.error === "need_code") { gone = true; m.close(); const r2 = await askCode(b, code => callFn("signin", { email, password: pw, code }), () => callFn("signin", { email, password: pw })); if (r2) await done(r2); return; }
+      await done(r);
+    } finally { busy = false; m.act.disabled = false; }
+  };
+  const done = async r => {
+    if (!r.ok || !r.body.session) { msg.textContent = signinMsg(r); return; }
+    gone = true;
+    const { data, error } = await sb.auth.setSession({ access_token: r.body.session.access_token, refresh_token: r.body.session.refresh_token });
+    if (error || !data.user) { toast("Could not sign in. Try again"); return; }
+    sbUser = data.user;
+    // the message key is made and locked with the password, like for any new account
+    await Promise.race([loginBackup(pw).catch(() => {}), wait(10000)]);
+    location.reload();
+  };
+  const again = h("button", { class: "tbtn", type: "button", onclick: async () => {
+    again.disabled = true;
+    try {
+      const r = await callFn("signin", { action: "signup", email, password: pw, username: u, display_name: dn });
+      msg.textContent = r.ok ? "Sent again. Check your email (and the spam folder)" : r.status === 429 ? "Too many emails. Wait a few minutes and try again" : failText(r, "Could not send it again. Try again later");
+    } finally { again.disabled = false; }
+  } }, "Send the email again");
+  const m = modal({
+    title: "Check your email",
+    action: "I confirmed it",
+    body: [h("p", { class: "note" }, "We sent a link to " + email + ". Tap it to confirm, then come back here."), msg, h("div", { class: "ctr" }, again)],
+    onBack: () => { gone = true; },
+    onCancel: close => { gone = true; close(); },
+    onAction: () => tryIn(true)
+  });
+  // coming back from the email app: one quiet try
+  const onVis = () => { if (gone) { document.removeEventListener("visibilitychange", onVis); return; } if (document.visibilityState === "visible" && Date.now() - lastTry > 4000) tryIn(false); };
+  document.addEventListener("visibilitychange", onVis);
+}
 function authV() {
   const SIGNUP_OPEN = true;
   if (!SIGNUP_OPEN) authMode = "in";
@@ -5944,9 +6022,10 @@ function authV() {
         if (await pwnedPassword(p)) { msg.textContent = PWNED_MSG; return; }
         const { data: taken } = await sb.from("accounts").select("id").eq("username", u).maybeSingle();
         if (taken) { msg.textContent = "That username is taken"; return; }
-        const sr = await callFn("signin", { action: "signup", email: e, password: p });
+        const sr = await callFn("signin", { action: "signup", email: e, password: p, username: u, display_name: dn });
         if (!sr.ok) { msg.textContent = sr.body.error === "signup_failed" ? authMsg({ code: sr.body.code, message: sr.body.message, status: sr.body.status }) : signinMsg(sr); return; }
-        if (!sr.body.session) { msg.textContent = "Check your email to confirm, then sign in"; return; }
+        // the email has to be confirmed first: the server makes the profile at the first sign in after that
+        if (!sr.body.session) { confirmWait(e, p, dn, u); return; }
         const { data, error } = await sb.auth.setSession({ access_token: sr.body.session.access_token, refresh_token: sr.body.session.refresh_token });
         if (error || !data.user) { msg.textContent = "Could not sign in. Try again"; return; }
         const { error: ie } = await sb.from("accounts").insert({ id: data.user.id, username: u, display_name: dn });
@@ -5962,7 +6041,8 @@ function authV() {
         await loginBackup(p);
         await new Promise(r => setTimeout(r, 400));
       } else {
-        const r = await callFn("signin", { email: e, password: p }).catch(() => ({ ok: false, body: {} }));
+        const r = await withCode("signin", { email: e, password: p });
+        if (!r) return;
         if (r.body && r.body.error === "banned") { showBanned(e); return; }
         if (!r.ok) { msg.textContent = signinMsg(r); return; }
         if (!r.body || !r.body.session) { msg.textContent = "Could not sign in. Try again"; return; }
@@ -6280,6 +6360,62 @@ async function callFn(name, body, token) {
     return { ok: r.ok, status: r.status, body: j || {} };
   } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
 }
+// ---- the second step: every sign in and every change to the login (password, email, a new passkey) asks for a code ----
+// The server answers need_code: via "app" (the authenticator app's 6 digit code) or via "email" (it just sent a code to the address it
+// names). withCode() then asks for it in a small window and sends the same request again with it; the window stays open on a wrong code.
+// The answer is the server's final answer, or null when the person closed the window.
+async function withCode(name, body, token) {
+  const r = await callFn(name, body, token);
+  if (!(r.body && r.body.error === "need_code")) return r;
+  return askCode(r.body, code => callFn(name, Object.assign({}, body, { code }), token), () => callFn(name, body, token));
+}
+function codeLead(info) {
+  return info.via === "app" ? "Type the 6 digit code from your authenticator app." : "We emailed a code to " + (info.to || "you") + ". Type it here.";
+}
+function askCode(info, send, resend) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    const app = info.via === "app";
+    const code = codeInput(app ? "6 digit code" : "Code from the email");
+    code.setAttribute("maxlength", "11");
+    code.placeholder = app ? "6 digit code" : "Code from the email";
+    const msg = h("p", { class: "note", role: "alert" });
+    if (!app && info.sent === false) msg.textContent = "A code was sent less than a minute ago. Use that one, or wait a moment and tap Send a new code";
+    const again = app ? null : h("button", { class: "tbtn", type: "button", onclick: async () => {
+      again.disabled = true;
+      try {
+        const r = await resend();
+        const b = r.body || {};
+        msg.textContent = b.error === "need_code" ? (b.sent === false ? "Wait a minute, then tap Send a new code again" : "New code sent. Check your email") : r.ok ? "" : failText(r, "Could not send a new code. Try again");
+      } finally { again.disabled = false; }
+    } }, "Send a new code");
+    const m = modal({
+      title: "Is it you?",
+      action: "Continue",
+      body: [h("p", { class: "note" }, codeLead(info)), h("div", { class: "fld" }, code), msg, again ? h("div", { class: "ctr" }, again) : null],
+      onBack: () => finish(null),
+      onCancel: close => { close(); finish(null); },
+      onAction: async close => {
+        const c = code.value.replace(/\s+/g, "");
+        if (!/^\d{6,10}$/.test(c)) { msg.textContent = app ? "Type the 6 digit code from the app" : "Type the code from the email"; return; }
+        m.act.disabled = true;
+        try {
+          const r = await send(c);
+          const b = r.body || {};
+          if (b.error === "wrong_code") { msg.textContent = "That code is wrong." + (b.left > 0 ? " " + b.left + (b.left === 1 ? " try" : " tries") + " left before a wait" : ""); code.select(); return; }
+          if (b.error === "code_expired") { msg.textContent = "That code ran out or was already used. Tap Send a new code"; return; }
+          if (b.error === "need_code") { msg.textContent = codeLead(b); return; }
+          if (b.error === "locked") { msg.textContent = lockedMsg(b.until); return; }
+          close();
+          finish(r);
+        } finally { m.act.disabled = false; }
+      }
+    });
+    code.addEventListener("keydown", e => { if (e.key === "Enter") m.act.click(); });
+    setTimeout(() => { try { code.focus(); } catch (e) {} }, 300);
+  });
+}
 // ---- Face ID and fingerprint sign in (passkeys): the phone keeps the private key, the server only checks its signature ----
 // the account id is inside the signed login ticket; the server already checked it, so no extra request is made
 const jwtUser = t => { try { const j = JSON.parse(atob(String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); return j && j.sub ? { id: j.sub } : null; } catch (e) { return null; } };
@@ -6292,7 +6428,9 @@ const pkName = () => { const u = navigator.userAgent || ""; return (/iPhone/.tes
 const pkMsg = (e, d) => (e === "server" || e === "failed") && d ? "Could not sign in (" + d + ")" : e === "banned" ? "That account is banned" : e === "busy" ? "Too many tries. Wait a minute" : e === "unknown_key" ? "This phone's key is not saved on any account. Sign in with your password and set it up again" : "Could not sign in with that. Try again";
 async function passkeyAdd() {
   if (!pkOk()) { toast("This phone cannot do that"); return false; }
-  const r = await callFn("passkey", { action: "reg-start" });
+  // a new key opens the account without the password, so the second step comes first
+  const r = await withCode("passkey", { action: "reg-start" });
+  if (!r) return false;
   if (!r.ok) { toast(r.body && r.body.error === "too_many" ? "You can save up to 5 keys. Remove one first" : "Could not start. Try again"); return false; }
   const o = r.body;
   let cred = null;
@@ -8767,8 +8905,13 @@ async function boot() {
   // "This wasn't me" in an alert email: the password screen when signed in here, else the reset screen
   else if (new URLSearchParams(location.search).get("go") === "secure") {
     try { const q = new URLSearchParams(location.search); q.delete("go"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}
-    if (sbUser && !ageHeld) { changePassV(); setTimeout(() => { try { toast("Change your password to lock out whoever did it"); } catch (e) {} }, 600); }
+    if (sbUser && !ageHeld) secureModal();
     else if (!sbUser) recoverModal("");
+  }
+  // the link of a "Confirm your email" email (through /confirmed/): the sign in page says so
+  else if (new URLSearchParams(location.search).get("confirmed") === "1") {
+    try { const q = new URLSearchParams(location.search); q.delete("confirmed"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "")); } catch (e) {}
+    setTimeout(() => { try { toast(sbUser ? "Your email is confirmed" : "Your email is confirmed. Sign in to finish"); } catch (e) {} }, 800);
   }
   // (a link that did not work is told by takeHashLogin, signed in or not)
   if (!sbUser || ageHeld) return;

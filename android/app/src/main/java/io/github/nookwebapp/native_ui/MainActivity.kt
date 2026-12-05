@@ -238,8 +238,15 @@ class MainActivity : ComponentActivity() {
         // "This wasn't me" in an alert email: the password screen when signed in here, else the reset screen
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/secure") == true) {
             setIntent(Intent())
-            if (Sb.user != null) { app.panels.add(Panel.ChangePassword); app.say("Change your password to lock out whoever did it") }
+            if (Sb.user != null) app.panels.add(Panel.Secure)
             else app.panels.add(Panel.Recover(""))
+            return
+        }
+        // the link of a "Confirm your email" email (through /confirmed/): the waiting panel signs in, else the sign in page says so
+        if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/confirmed") == true) {
+            setIntent(Intent())
+            app.confirmedAt = System.currentTimeMillis()
+            if (app.panels.none { it is Panel.CheckEmail }) app.say(if (Sb.user != null) "Your email is confirmed" else "Your email is confirmed. Sign in to finish")
             return
         }
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/reset") == true) {

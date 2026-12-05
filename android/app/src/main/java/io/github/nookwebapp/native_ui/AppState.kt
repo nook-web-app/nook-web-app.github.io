@@ -63,6 +63,13 @@ sealed interface Panel {
     data class RecoverCode(val prefill: String) : Panel
     data object ChangePassword : Panel
     data object ChangeEmail : Panel
+    // the second step (withCode): the server asked for a code from the authenticator app or one it emailed; send tries a code,
+    // resend asks for a new email; done gets the server's last answer, or null when the panel was closed
+    class Code(val info: org.json.JSONObject, val send: suspend (String) -> Fn, val resend: suspend () -> Fn, val done: kotlinx.coroutines.CompletableDeferred<Fn?>) : Panel
+    // "This wasn't me" in an alert email, on a device that is still signed in: a new password after the second step
+    data object Secure : Panel
+    // after signing up: waits for the link in the email, then signs in by itself (the password stays in memory only)
+    class CheckEmail(val email: String, val pw: String, val name: String, val user: String) : Panel
     data object Deactivate : Panel
     data object Backup : Panel
     data object TotpSetup : Panel
@@ -106,6 +113,8 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
     var authUp by mutableStateOf(false)
     // a line the sign in page shows once (the web app's nook-notice), and the email of a banned account for its download
     var notice by mutableStateOf<String?>(null)
+    // when the link of a "Confirm your email" email opened the app (the waiting panel tries to sign in at once)
+    var confirmedAt by mutableLongStateOf(0L)
     // "/media" cards: the download state of each
     val mdl = MediaDl.shared
     // the offline page: shown while the phone has no connection, or when the start could not be made for lack of one

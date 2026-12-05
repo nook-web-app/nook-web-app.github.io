@@ -31,7 +31,8 @@ jobs:
             --rawfile pw $t/password-changed.html --rawfile em $t/email-changed.html \
             --rawfile linked $t/signin-linked.html --rawfile removed $t/signin-removed.html \
             --rawfile confirm $t/confirm-signup.html --rawfile code $t/code.html \
-            '{mailer_subjects_confirmation: "Confirm your Nook email", mailer_templates_confirmation_content: $confirm,
+            '{rate_limit_email_sent: 100,
+              mailer_subjects_confirmation: "Confirm your Nook email", mailer_templates_confirmation_content: $confirm,
               mailer_subjects_reauthentication: "{{ .Token }} is your Nook code", mailer_templates_reauthentication_content: $code,
               mailer_subjects_email_change: "Confirm your Nook email change", mailer_templates_email_change_content: $change,
               mailer_subjects_recovery: "Reset your Nook password", mailer_templates_recovery_content: $reset,

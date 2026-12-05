@@ -204,7 +204,11 @@ Deno.serve(async (req) => {
         }
         const { data } = await admin.auth.admin.getUserById(id);
         const email = data && data.user ? data.user.email : null;
-        if (email) await admin.auth.resetPasswordForEmail(email, { redirectTo }).catch(() => {});
+        // the link is only turned into a login when Nook sent it (nook_token_hook): one asked for straight at the login server is refused
+        if (email) {
+          await admin.rpc("nook_session_ticket", { p_user: id, p_kind: "recovery", p_secs: 70 * 60 });
+          await admin.auth.resetPasswordForEmail(email, { redirectTo }).catch(() => {});
+        }
       }
     })().catch(() => {});
     // deno-lint-ignore no-explicit-any

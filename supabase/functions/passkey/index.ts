@@ -70,7 +70,7 @@ async function take(challenge: string, purpose: string): Promise<{ user_id: stri
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
-  let body: { action?: string; response?: any; name?: string };
+  let body: { action?: string; response?: any; name?: string; code?: string };
   try { body = await req.json(); } catch { return json({ error: "bad_request" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "bad_request" }, 400);
   try {
@@ -121,6 +121,8 @@ Deno.serve(async (req) => {
       if (!u || !u.user || !u.user.email) return json({ error: "failed" }, 401);
       // marks this sign in as made by a passkey, so signin never mistakes the session for a password reset link
       // (the marker and the link are made at the same time; the session is only made after both)
+      // the one-time link below is only turned into a login when Nook asked for it just now (nook_token_hook)
+      await admin.rpc("nook_session_ticket", { p_user: pk.user_id, p_kind: "otp", p_secs: 120 });
       const [, link] = await Promise.all([
         admin.auth.admin.updateUserById(pk.user_id, { app_metadata: { ...(u.user.app_metadata || {}), pk_at: Math.floor(Date.now() / 1000) } }).catch(() => {}),
         admin.auth.admin.generateLink({ type: "magiclink", email: u.user.email }),
@@ -150,6 +152,13 @@ Deno.serve(async (req) => {
     const user = data.user;
 
     if (body.action === "reg-start") {
+      // a new passkey opens the account without the password, so it needs the second step (authenticator or email code) like a password change
+      const pr = await fetch(Deno.env.get("SUPABASE_URL")! + "/functions/v1/signin", {
+        method: "POST",
+        headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "prove", code: typeof body.code === "string" ? body.code : "" }),
+      });
+      if (!pr.ok) return new Response(await pr.text(), { status: pr.status, headers: { ...cors, "Content-Type": "application/json" } });
       const mineRes = await admin.from("passkeys").select("credential_id, transports").eq("user_id", user.id);
       if (mineRes.error) return json({ error: "server" }, 500);
       const mine = mineRes.data || [];

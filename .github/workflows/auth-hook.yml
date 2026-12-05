@@ -1,0 +1,33 @@
+name: Auth hook
+# turns the custom access token hook (public.nook_token_hook, see supabase/second_factor.sql) on or off on the Supabase project.
+# With it on, a login made from an email link (reset, one-time link) is only handed out when Nook asked for it just before.
+# Run by hand (Actions > Auth hook > Run workflow); "off" is the way back if sign ins ever break.
+on:
+  workflow_dispatch:
+    inputs:
+      state:
+        description: "on or off"
+        required: true
+        default: "on"
+        type: choice
+        options: ["on", "off"]
+permissions:
+  contents: read
+jobs:
+  hook:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_REF: dekvjxjwjknfydswkihy
+    steps:
+      - name: Set the hook
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          STATE: ${{ inputs.state }}
+        run: |
+          if [ "$STATE" = "on" ]; then on=true; else on=false; fi
+          body=$(jq -n --argjson on "$on" '{hook_custom_access_token_enabled: $on, hook_custom_access_token_uri: "pg-functions://postgres/public/nook_token_hook"}')
+          code=$(curl -sS -o out.json -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data "$body")
+          echo "status $code"
+          if [ "$code" = "200" ]; then jq '{hook_custom_access_token_enabled, hook_custom_access_token_uri}' out.json; else head -c 600 out.json; fi
+          test "$code" = "200"

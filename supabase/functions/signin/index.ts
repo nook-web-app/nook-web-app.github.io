@@ -56,15 +56,17 @@ const okEmail = (e: string) => e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.t
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
-  let body: { action?: unknown; email?: unknown; password?: unknown; current?: unknown; check?: unknown; target?: unknown };
+  let body: { action?: unknown; email?: unknown; password?: unknown; current?: unknown; check?: unknown; target?: unknown; code?: unknown; username?: unknown; display_name?: unknown };
   try { body = await req.json(); } catch { return json({ error: "bad_request" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "bad_request" }, 400);
   const ip = await ipTag(req);
   const action = typeof body.action === "string" ? body.action : body.check === true ? "check" : "login";
   const password = typeof body.password === "string" ? body.password : "";
+  // the code of the second step (authenticator app or email), when the app already has it
+  const code = typeof body.code === "string" ? body.code.replace(/\s+/g, "") : "";
 
   try {
-    if (action === "signup") return await signup(typeof body.email === "string" ? body.email.trim().toLowerCase() : "", password, ip);
+    if (action === "signup") return await signup(typeof body.email === "string" ? body.email.trim().toLowerCase() : "", password, ip, String(body.username ?? "").trim(), String(body.display_name ?? "").trim());
 
     // everything else needs an email: the one in the request (login) or the one of the signed in person
     let email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -86,6 +88,9 @@ Deno.serve(async (req) => {
       if (next === email) return json({ error: "same_email" }, 400);
       const age = await sessionAge(jwt);
       if (age < NEW_DEVICE_MS) return newDevice(age, "email");
+      // the second step: the authenticator code, or a code sent to the email in use now
+      const step = await second(jwt, user!, code);
+      if (step) return step;
       const redirect = typeof (body as { redirectTo?: unknown }).redirectTo === "string" && /^https:\/\/nook-web-app\.github\.io\//.test((body as { redirectTo: string }).redirectTo) ? (body as { redirectTo: string }).redirectTo : "https://nook-web-app.github.io/";
       const t = await admin.rpc("nook_email_ticket", { p_user: user!.id, p_email: next });
       if (t.error) return json({ error: "server" }, 500);
@@ -110,15 +115,32 @@ Deno.serve(async (req) => {
       if (!tEmail) return json({ error: "no_account" }, 404);
       const got = await proveOld(tEmail, password, ip);
       if (got instanceof Response) return got;
+      // the linked account's own second step too, like any sign in
+      const step = await second(got.access_token, { id: target, email: tEmail }, code, true);
+      if (step) { await dropLogin(got.access_token); return step; }
       return json({ session: { access_token: got.access_token, refresh_token: got.refresh_token } });
     }
 
-    if (action === "setpw") {
+    // the second step on its own, for changes made in another function (adding a passkey): ok once the code fits
+    if (action === "prove") {
+      const step = await second(jwt, user!, code);
+      return step || json({ ok: true });
+    }
+
+    // setpw: a new password with the current one (or from the link of a reset email); secure: "This wasn't me", a new password without
+    // the current one, from a device that is signed in. Both need the second step (a reset link only when the account has an authenticator,
+    // since the link already proved the email)
+    if (action === "setpw" || action === "secure") {
       // spaces at the ends (usually from pasting) are not part of a password
       const next = password.trim();
       if (next.length < 8 || next.length > 72) return json({ error: "setpw_failed", message: "Password needs 8 to 72 characters." , code: "weak_password" }, 400);
-      // somebody who just opened the link of a reset email may set a new password without the old one; everybody else must prove the old one
-      if (!recovering(jwt, user)) {
+      if (recovering(jwt, user)) {
+        if (await appOn(user!.id)) { const step = await second(jwt, user!, code); if (step) return step; }
+      } else if (action === "secure") {
+        const step = await second(jwt, user!, code);
+        if (step) return step;
+      } else {
+        // everybody else must prove the old password, then pass the second step
         const age = await sessionAge(jwt);
         if (!PW_RULES_OFF && age < NEW_DEVICE_MS) return newDevice(age, "password");
         const current = typeof body.current === "string" ? body.current : "";
@@ -126,12 +148,16 @@ Deno.serve(async (req) => {
         if (current.trim() === next) return json({ error: "setpw_failed", code: "same_password", message: "New password should be different from the old password." }, 400);
         const bad = await proveOld(email, current, ip);
         if (bad instanceof Response) return bad;
+        // the check above made a login of its own; only this device's login is kept
+        await dropLogin(bad.access_token);
+        const step = await second(jwt, user!, code);
+        if (step) return step;
         // the password in use now counts as an old one too, from the first change on
         for (const c of new Set([current, current.trim()])) await admin.rpc("nook_pw_add", { p_user: user!.id, p_mixed: await pepper(admin, c), p_kind: "seed" });
       }
       const mixedNew = await pepper(admin, next);
       // no going back to an older password; a change once a week (a reset by email is not held to the week)
-      const reset = recovering(jwt, user);
+      const reset = recovering(jwt, user) || action === "secure";
       const chk = PW_RULES_OFF ? { data: "ok", error: null } : await admin.rpc("nook_pw_check", { p_user: user!.id, p_mixed: mixedNew, p_week: !reset });
       if (chk.error) return json({ error: "server" }, 500);
       if (chk.data === "reused") return json({ error: "setpw_failed", code: "reused_password", message: "You already used this password before. Pick a new one." }, 400);
@@ -175,7 +201,28 @@ Deno.serve(async (req) => {
     const res = await proveOld(email, password, ip);
     if (res instanceof Response) return res;
     // an account that was just upgraded lost its sessions, so the person gets the fresh one
-    if (action === "check") return json(res.upgraded ? { ok: true, session: { access_token: res.access_token, refresh_token: res.refresh_token } } : { ok: true });
+    if (action === "check") {
+      if (res.upgraded) return json({ ok: true, session: { access_token: res.access_token, refresh_token: res.refresh_token } });
+      // the check made a login of its own, which nobody uses
+      await dropLogin(res.access_token);
+      return json({ ok: true });
+    }
+    // a sign in: the password was right, then the second step. The very first sign in of an account whose email was confirmed in the
+    // last hour skips it (the email was just proved, and there is nothing in the account yet); that is also when its profile is made
+    const uid = String(claimsOf(res.access_token).sub || "");
+    const { data: acc } = await admin.from("accounts").select("id").eq("id", uid).maybeSingle();
+    let skip = false, au: Record<string, unknown> | null = null;
+    if (!acc) {
+      const { data } = await admin.auth.admin.getUserById(uid);
+      au = data && data.user ? (data.user as unknown as Record<string, unknown>) : null;
+      const at = au && au.email_confirmed_at ? Date.parse(String(au.email_confirmed_at)) : 0;
+      skip = at > 0 && Date.now() - at < 3600_000;
+    }
+    if (!skip) {
+      const step = await second(res.access_token, { id: uid, email }, code, true);
+      if (step) { await dropLogin(res.access_token); return step; }
+    }
+    if (!acc && au) await makeProfile(uid, (au.user_metadata || {}) as Record<string, unknown>);
     return json({ session: { access_token: res.access_token, refresh_token: res.refresh_token } });
   } catch (_e) {
     return json({ error: "server" }, 500);
@@ -183,6 +230,90 @@ Deno.serve(async (req) => {
 });
 
 const wrong = (e: { code?: string; status?: number }) => String(e.code || "") === "invalid_credentials" || (!e.code && e.status === 400);
+
+function claimsOf(jwt: string): Record<string, unknown> {
+  try {
+    const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
+  } catch { return {}; }
+}
+// ends one login (a check made one that nobody uses, or a sign in that did not pass the second step); the other devices stay signed in
+async function dropLogin(jwt: string) { await admin.auth.admin.signOut(jwt, "local").catch(() => {}); }
+async function appOn(id: string): Promise<boolean> {
+  const { data } = await admin.from("totp_secrets").select("enabled").eq("user_id", id).maybeSingle();
+  return !!(data && data.enabled);
+}
+// "ha•••@gmail.com": enough to know which inbox to open
+function mask(e: string): string {
+  const [a, d] = e.split("@");
+  return (a || "").slice(0, Math.min(2, Math.max(1, (a || "").length - 1))) + "•••@" + (d || "");
+}
+
+// The second step, after the password (or on its own for a signed in device): the 6 digit code of the authenticator app when the account
+// has one, else a code sent by email (the login server's reauthentication code, checked by nook_code_check). Without a code the email code
+// is sent and the app is told what to ask for; null means the step is passed. A device that passed it in the last 10 minutes is not asked
+// again (login = a sign in being made, which never counts as passed before).
+async function second(jwt: string, user: { id: string; email?: string }, code: string, login = false): Promise<Response | null> {
+  const sid = String(claimsOf(jwt).session_id || "");
+  if (!login && sid) {
+    const { data: s } = await admin.from("nook_stepup").select("until").eq("session_id", sid).eq("user_id", user.id).maybeSingle();
+    if (s && Date.parse(String(s.until)) > Date.now()) return null;
+  }
+  const app = await appOn(user.id);
+  const via = app ? "app" : "email";
+  const to = user.email ? mask(user.email) : "";
+  if (!code) {
+    if (app) return json({ error: "need_code", via }, 400);
+    const r = await fetch(URL_ + "/auth/v1/reauthenticate", { headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt } });
+    // the login server sends at most one code a minute: the one sent just before still works
+    if (r.status === 429) return json({ error: "need_code", via, to, sent: false }, 400);
+    if (!r.ok) { console.error("signin reauthenticate", r.status, (await r.text()).slice(0, 200)); return json({ error: "server" }, 500); }
+    return json({ error: "need_code", via, to, sent: true }, 400);
+  }
+  const key = "c:" + user.id;
+  const g = await admin.rpc("nook_login_gate", { p_key: key, p_max: 5 });
+  if (g.error) return json({ error: "server" }, 500);
+  if (g.data) return json({ error: "locked", until: iso(g.data) }, 429);
+  let ok = false;
+  if (app) {
+    // the authenticator function checks it (its own lock, and a code is used up once)
+    const r = await fetch(URL_ + "/functions/v1/totp", {
+      method: "POST",
+      headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "confirm", code }),
+    });
+    const j = await r.json().catch(() => ({}));
+    ok = r.ok && j.ok === true && j.enabled === true;
+  } else {
+    const c = await admin.rpc("nook_code_check", { p_user: user.id, p_code: code });
+    if (c.error) return json({ error: "server" }, 500);
+    if (c.data === "expired" || c.data === "none") return json({ error: "code_expired", via, to }, 400);
+    ok = c.data === "ok";
+  }
+  if (!ok) {
+    const f = await admin.rpc("nook_login_fail", { p_key: key, p_max: 5 });
+    const row = Array.isArray(f.data) ? f.data[0] : f.data;
+    if (row && row.locked_until) return json({ error: "locked", until: iso(row.locked_until) }, 429);
+    return json({ error: "wrong_code", via, to, left: Math.max(0, 5 - (row ? row.used : 5)) }, 400);
+  }
+  await admin.rpc("nook_login_ok", { p_key: key });
+  if (!login && sid) await admin.from("nook_stepup").upsert({ session_id: sid, user_id: user.id, until: new Date(Date.now() + 10 * 60_000).toISOString() });
+  return null;
+}
+
+// the profile of a new account is made at its first sign in, from the name and username given when it signed up
+async function makeProfile(id: string, meta: Record<string, unknown>) {
+  const name = String(meta.want_name || "").trim().slice(0, 15);
+  let user = String(meta.want_username || "").trim();
+  if (!/^[A-Za-z0-9._]{1,15}$/.test(user) || user.toLowerCase() === "zenith") return;
+  for (let i = 0; i < 4; i++) {
+    const ins = await admin.from("accounts").insert({ id, username: user, display_name: name || user });
+    if (!ins.error) return;
+    if (ins.error.code !== "23505") { console.error("signin profile", ins.error.message); return; }
+    // taken since the signup: a few digits are added (it can be changed in the app)
+    user = user.slice(0, 11) + String(Math.floor(1000 + Math.random() * 9000));
+  }
+}
 
 // true for a session that came from the link in a reset email, which GoTrue marks in the token (as "otp"; the app has no other sign in by link)
 // how long ago the session behind this token was started (Infinity when it cannot be told, so nobody is locked out by a failed lookup)
@@ -218,18 +349,28 @@ function recovering(jwt: string, user: { app_metadata?: Record<string, unknown> 
   } catch { return false; }
 }
 
-async function signup(email: string, password0: string, ip: string): Promise<Response> {
+async function signup(email: string, password0: string, ip: string, username: string, name: string): Promise<Response> {
   const password = password0.trim();
   if (!email) return json({ error: "no_email" }, 400);
   if (!okEmail(email)) return json({ error: "bad_email" }, 400);
   if (password.length < 8 || password.length > 72) return json({ error: "signup_failed", code: "weak_password", message: "Password needs 8 to 72 characters." }, 400);
+  // the name and username are kept on the login until the email is confirmed; the profile is made at the first sign in
+  // (older apps send none and make the profile themselves)
+  if (username) {
+    if (!/^[A-Za-z0-9._]{1,15}$/.test(username) || username.toLowerCase() === "zenith") return json({ error: "signup_failed", code: "bad_username", message: "Username: letters, numbers, dots or underscores, max 15." }, 400);
+    const { data: taken } = await admin.from("accounts").select("id").ilike("username", username.replace(/[_%\\]/g, "\\$&")).maybeSingle();
+    if (taken) return json({ error: "signup_failed", code: "username_taken", message: "That username is taken." }, 400);
+  }
   // per place cap, so accounts cannot be made in bulk from one address
   if (ip !== "none") {
     const g = await admin.rpc("nook_login_gate", { p_key: "s:" + ip, p_max: 20 });
     if (g.error) return json({ error: "server" }, 500);
     if (g.data) return json({ error: "locked", until: iso(g.data) }, 429);
   }
-  const { data, error } = await mk().auth.signUp({ email, password: await pepper(admin, password) });
+  const nm = (name || username).slice(0, 15);
+  const meta = username ? { want_username: username, want_name: nm, username, name: nm, initial: nm.slice(0, 1).toUpperCase() } : undefined;
+  // the confirmation link goes to a page that sends the person back to the app (or to the website's sign in)
+  const { data, error } = await mk().auth.signUp({ email, password: await pepper(admin, password), options: { data: meta, emailRedirectTo: "https://nook-web-app.github.io/confirmed/" } });
   if (error) {
     const code = (error as { code?: string }).code || "";
     // a taken email gets the same answer as any other failure, so signup cannot be used to find out who has an account

@@ -28,10 +28,19 @@ WHO = ('{{ if .Data.username }}<table role="presentation" cellpadding="0" cellsp
        '<div style="font-size:13px;color:#8d9bae;line-height:1.4">@{{ .Data.username }}</div></td></tr></table>{{ end }}')
 
 
+def code_box(token):
+    # the code of the second step, big and spaced so it reads at a glance and copies with a long press
+    return (f'<div style="display:inline-block;padding:14px 22px;border-radius:14px;background:#161e27;color:#f1f3f5;font-size:32px;'
+            f'font-weight:700;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace">{token}</div>')
+
+
 def page(title, detail, button, link, note, danger=False, link_fallback=True):
     color = "#d4264a" if danger else "#1b75d6"
     fallback = (f'<br><a href="{link}" style="color:#8d9bae;word-break:break-all;text-decoration:underline">Button not working? Use this link</a>'
-                if link_fallback else "")
+                if link_fallback and button else "")
+    detail_html = f'<div style="margin-top:16px">{detail}</div>' if detail else ""
+    button_html = (f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto 0"><tr><td align="center" style="border-radius:999px;background:{color}"><a href="{link}" style="display:inline-block;padding:14px 40px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">{button}</a></td></tr></table>'
+                   if button else "")
     return f'''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>{title}</title></head>
 <body style="margin:0;padding:0;background:#161e27;font-family:{FONT}">
@@ -41,22 +50,29 @@ def page(title, detail, button, link, note, danger=False, link_fallback=True):
 <tr><td align="center" style="background:#1f2a37;border-radius:22px;padding:30px 24px;text-align:center">
 {WHO}
 <div style="font-size:24px;line-height:1.25;font-weight:700;color:#f1f3f5">{title}</div>
-<div style="margin-top:16px">{detail}</div>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto 0"><tr><td align="center" style="border-radius:999px;background:{color}"><a href="{link}" style="display:inline-block;padding:14px 40px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">{button}</a></td></tr></table>
+{detail_html}
+{button_html}
 </td></tr>
 <tr><td align="center" style="padding:18px 12px 0;font-size:13px;line-height:1.6;color:#8d9bae;text-align:center">{note}{fallback}</td></tr>
 </table></td></tr></table></body></html>
 '''
 
 
+# the email address itself is only shown in the emails about changing it
 EMAILS = {
-    # the two that ask for something: the button does it
+    # the ones that ask for something: the button does it
+    "confirm-signup.html": page("Confirm your email", None, "Confirm", "{{ .ConfirmationURL }}",
+                                "Then go back to Nook to finish.<br>Not you? Ignore this."),
+    # the second step of a sign in or of a change (password, email, passkey): the code, nothing to tap
+    "code.html": page("Your code", code_box("{{ .Token }}"), None, None,
+                      f'Type it in Nook. It works for 15 minutes.<br>Didn\'t ask for it? Someone knows your password.<br><a href="{SECURE}" style="color:#ff6b81;font-weight:700;text-decoration:underline">Change it now</a>',
+                      link_fallback=False),
     "change-email.html": page("Confirm new email", arrow("{{ .Email }}", "{{ .NewEmail }}"), "Confirm", "{{ .ConfirmationURL }}",
                               "Not you? Ignore this and change your password."),
-    "reset-password.html": page("Reset password", chip("{{ .Email }}"), "Reset password", "{{ .ConfirmationURL }}",
+    "reset-password.html": page("Reset password", None, "Reset password", "{{ .ConfirmationURL }}",
                                 "Open it on the device where you asked.<br>Not you? Ignore this."),
     # the alerts: nothing to do when it was you; the red button opens the password screen when it was not
-    "password-changed.html": page("Password changed", chip("{{ .Email }}"), "Not me", SECURE,
+    "password-changed.html": page("Password changed", None, "Not me", SECURE,
                                   "Was it you? Then you're all set.", danger=True, link_fallback=False),
     "email-changed.html": page("Email changed", arrow("{{ .OldEmail }}", "{{ .Email }}"), "Not me", SECURE,
                                "Was it you? Then you're all set.<br>Locked out? Reply to this email.", danger=True, link_fallback=False),

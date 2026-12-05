@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YK/506/xFXGhoGmbU3IqVwhg9wsPd+tYodYuVb7jEu4='; style-src 'unsafe-inline'">
+<title>Nook</title><style>body{margin:0;background:#161e27;color:#f1f3f5;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;text-align:center;padding:40px 16px}a{color:#208bfe}</style></head>
+<body><p>Email confirmed. Opening Nook... <a href="/?confirmed=1">Tap here if nothing happens</a></p>
+<script>
+// the link of a "Confirm your email" email comes here: on Android the app opens again (it finishes the sign up by itself);
+// anywhere else the website opens on its sign in page, saying the email is confirmed. The login in the address is not used.
+(function () {
+  var web = location.origin + "/?confirmed=1";
+  if (/Android/i.test(navigator.userAgent)) location.replace("intent://nook-web-app.github.io/confirmed/#Intent;scheme=https;package=io.github.nookwebapp.nativeui;S.browser_fallback_url=" + encodeURIComponent(web) + ";end");
+  else location.replace(web);
+})();
+</script>
+</body></html>

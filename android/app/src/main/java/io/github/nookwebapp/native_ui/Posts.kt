@@ -237,7 +237,7 @@ fun shownImgs(p: LPost): List<String> = p.imgs.mapIndexed { i, s ->
 // .imgs: one photo at its own shape (at most min(460dp, 60% of the screen) tall), two side by side, three with the first
 // one tall, four in a square grid, more in two columns of squares; 3dp gaps, a 1dp line and rounded corners
 @Composable
-fun ImgGrid(imgs: List<String>, cap: String? = null, framed: Boolean = true) {
+fun ImgGrid(imgs: List<String>, cap: String? = null, framed: Boolean = true, onLong: (() -> Unit)? = null) {
     val app = LocalApp.current
     val c = LocalNook.current
     val shape = RoundedCornerShape(Rad.m)
@@ -246,7 +246,7 @@ fun ImgGrid(imgs: List<String>, cap: String? = null, framed: Boolean = true) {
     // .imgs.n1 img { height: auto }: one photo takes its own shape once it is in (and at once when it is known)
     var one by remember(imgs.firstOrNull()) { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(imgs.firstOrNull()) { if (one == null) one = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { imgs.firstOrNull()?.let { Photos.size(it) } } }
-    val cell = @Composable { i: Int, m: Modifier -> Pic(imgs[i], m.tap { open(i) }, onLoad = if (i == 0 && imgs.size == 1) ({ w, h -> if (one == null || one!!.first * h != one!!.second * w) one = w to h }) else null) }
+    val cell = @Composable { i: Int, m: Modifier -> Pic(imgs[i], if (onLong != null) m.tapHold(onClick = { open(i) }, onLong = onLong) else m.tap { open(i) }, onLoad = if (i == 0 && imgs.size == 1) ({ w, h -> if (one == null || one!!.first * h != one!!.second * w) one = w to h }) else null) }
     Box(if (framed) Modifier.padding(top = 8.dp).fillMaxWidth().clip(shape).border(1.dp, c.line, shape).padding(1.dp) else Modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.bubble))) {
         when {
             imgs.size == 1 -> {

@@ -382,7 +382,7 @@ private fun Bubble(m: LMsg, open: Boolean, onTap: () -> Unit, onDouble: (() -> U
     // the touch area is the message itself (the row is as wide as its widest part), so a tap beside a message does nothing
     // (a /media message keeps the whole width: its command is on the right and its cards on the left)
     Column(Modifier.fillMaxWidth().let { if (m.mcard != null) it else it.wrapContentWidth(if (left) Alignment.Start else Alignment.End) }.pointerInput(m.id) { detectTapGestures(onTap = { tap() }, onDoubleTap = if (onDouble != null) { _ -> onDouble() } else null, onLongPress = { AppState.current?.buzz(); onLong() }) }, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
-        if (m.imgs.isNotEmpty()) Box(Modifier.width(minOf(w * 0.82f, 320.dp)).clip(RoundedCornerShape(Rad.bubble))) { ImgGrid(m.imgs, whenText(m.t), framed = false) }
+        if (m.imgs.isNotEmpty()) Box(Modifier.width(minOf(w * 0.82f, 320.dp)).clip(RoundedCornerShape(Rad.bubble))) { ImgGrid(m.imgs, whenText(m.t), framed = false, onLong = { AppState.current?.buzz(); onLong() }) }
         // "/media link": the command stays in view with its link shortened, and the card of the video answers on the left
         m.mcard?.let { card ->
             val shown = card.optInt("n") == 0 && card.optInt("x") != 1

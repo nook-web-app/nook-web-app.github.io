@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -77,6 +78,12 @@ fun T(
 private val TapSource = MutableInteractionSource()
 fun Modifier.tap(shape: androidx.compose.ui.graphics.Shape? = null, enabled: Boolean = true, onClick: () -> Unit): Modifier =
     (if (shape != null) this.clip(shape) else this).clickable(TapSource, null, enabled = enabled, onClick = onClick)
+
+// a tap target that also takes a long press (a photo in a chat: the hold opens the same menu as the bubble around it, so the photo
+// does not swallow the hold)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.tapHold(onClick: () -> Unit, onLong: () -> Unit): Modifier =
+    this.combinedClickable(TapSource, null, onClick = onClick, onLongClick = onLong)
 
 // .ib, .pri, .ghost, .fab and the bottom bar buttons shrink to 92% while held (transform .12s)
 fun Modifier.pressTap(shape: androidx.compose.ui.graphics.Shape? = null, enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {

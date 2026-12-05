@@ -470,7 +470,7 @@ fun DmBubble(m: DmMsg, other: String, open: Boolean, onTap: () -> Unit, onLong: 
     val url = remember(body) { firstUrl(body) }
     Column(Modifier.fillMaxWidth().alpha(if (m.tmp && mine) 0.7f else 1f).pointerInput(m) { detectTapGestures(onTap = { tap() }, onLongPress = { AppState.current?.buzz(); onLong() }) }, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
         val media = (0 until m.media.length()).mapNotNull { m.media.optJSONObject(it) }
-        media.forEachIndexed { i, md -> DmMedia(md, other, m, i, Modifier.padding(top = if (i > 0) 4.dp else 0.dp)) }
+        media.forEachIndexed { i, md -> DmMedia(md, other, m, i, Modifier.padding(top = if (i > 0) 4.dp else 0.dp), onLong = { AppState.current?.buzz(); onLong() }) }
         m.rpost?.let { Box(Modifier.padding(top = if (media.isNotEmpty()) 4.dp else 0.dp)) { RCard(it.id, it.u) } }
         m.zpost?.let { Box(Modifier.padding(top = 4.dp)) { ZCard(it) } }
         url?.let { Box(Modifier.padding(top = if (media.isNotEmpty() || m.rpost != null) 4.dp else 0.dp)) { LinkCard(it, chat = true) } }
@@ -495,7 +495,7 @@ fun DmBubble(m: DmMsg, other: String, open: Boolean, onTap: () -> Unit, onLong: 
 
 // dmMedia(): a sealed photo, opened on this phone; until it is in, a frame of the same size holds its place
 @Composable
-private fun DmMedia(md: JSONObject, other: String, m: DmMsg, i: Int, modifier: Modifier) {
+private fun DmMedia(md: JSONObject, other: String, m: DmMsg, i: Int, modifier: Modifier, onLong: () -> Unit) {
     val app = LocalApp.current
     val c = LocalNook.current
     val conf = LocalConfiguration.current
@@ -517,13 +517,13 @@ private fun DmMedia(md: JSONObject, other: String, m: DmMsg, i: Int, modifier: M
     val maxW = minOf(conf.screenWidthDp * 0.72f, 360f).let { if (ar != null) minOf(it, conf.screenHeightDp * 0.56f * ar) else it }.dp
     Box(modifier.width(maxW).then(if (ar != null) Modifier.aspectRatio(ar) else Modifier.heightIn(min = 140.dp)).clip(RoundedCornerShape(Rad.m)).background(c.bg2).then(if (path == null) Modifier.shimmer() else Modifier)) {
         val p = path
-        if (p != null) Pic(p, Modifier.matchParentSize().tap {
+        if (p != null) Pic(p, Modifier.matchParentSize().tapHold(onClick = {
             app.scope.launch {
                 val all = (0 until m.media.length()).mapNotNull { k -> m.media.optJSONObject(k) }.mapNotNull { x -> x.optString("url").takeIf { it.startsWith("/") && ownLocal } ?: runCatching { app.on.encMedia(x) { app.on.sharedKeyFast(other) } }.getOrNull() }
                 val mine = m.sender == app.on.uid && m.id != null
                 app.viewer = Viewer(all, all.indexOf(p).coerceAtLeast(0), del = if (mine) ({ k -> app.on.deleteDmMedia(m, k, other) }) else null)
             }
-        }, want = 1080, scale = androidx.compose.ui.layout.ContentScale.Fit)
+        }, onLong = onLong), want = 1080, scale = androidx.compose.ui.layout.ContentScale.Fit)
     }
 }
 

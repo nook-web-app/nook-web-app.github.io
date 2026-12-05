@@ -325,7 +325,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.46";
+const APP_VERSION = "3.49.47";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -7429,7 +7429,8 @@ function srcDims(src) {
 function dmMedia(md, otherId, onOpen) {
   const wrap = h("div", { class: "dmw wait" });
   if (/^video\//.test(md.type || "")) { wrap.classList.remove("wait"); wrap.append(h("div", { class: "dmgone" }, "Videos are not supported")); return wrap; }
-  const el = h("img", { alt: "", decoding: "async", class: "dmm" });
+  // a hold on a photo must reach the bubble's menu: no drag, no system callout (that cancels the hold)
+  const el = h("img", { alt: "", decoding: "async", class: "dmm", draggable: "false", style: "-webkit-touch-callout:none;-webkit-user-select:none;user-select:none" });
   if (md.w && md.h) { el.style.setProperty("--ar", md.w / md.h); wrap.style.setProperty("--ar", md.w / md.h); }
   // until the picture is in, a shimmering frame of the same size holds its place
   el.addEventListener("load", () => wrap.classList.remove("wait"));

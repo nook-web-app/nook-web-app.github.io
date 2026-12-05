@@ -49,3 +49,6 @@ verify_jwt = false
 
 [functions.pfp]
 verify_jwt = false
+
+[functions.lapsed]
+verify_jwt = false

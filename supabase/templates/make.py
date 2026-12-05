@@ -67,6 +67,10 @@ EMAILS = {
     "code.html": page("Your code", code_box("{{ .Token }}"), None, None,
                       f'Type it in Nook. It works for 15 minutes.<br>Didn\'t ask for it? Someone knows your password.<br><a href="{SECURE}" style="color:#ff6b81;font-weight:700;text-decoration:underline">Change it now</a>',
                       link_fallback=False),
+    # the idle account mail (supabase/functions/lapsed): sent through the sign in mail, so it has no link that signs in; the button opens
+    # Nook, where the account is deleted with the password and a code, like any other change
+    "lapsed.html": page("Still there?", None, "Delete my account", "https://nook-web-app.github.io/?go=delete",
+                        "You have not signed in for a while.<br>Sign in to keep your account, or delete it. Deleting asks for your password and a code.<br>Nothing happens unless you do it.", danger=True, link_fallback=False),
     "change-email.html": page("Confirm new email", arrow("{{ .Email }}", "{{ .NewEmail }}"), "Confirm", "{{ .ConfirmationURL }}",
                               "Not you? Ignore this and change your password."),
     "reset-password.html": page("Reset password", None, "Reset password", "{{ .ConfirmationURL }}",

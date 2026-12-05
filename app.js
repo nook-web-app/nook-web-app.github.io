@@ -8908,6 +8908,12 @@ async function boot() {
     if (sbUser && !ageHeld) secureModal();
     else if (!sbUser) recoverModal("");
   }
+  // "Delete my account" in the idle account email: the settings page opens (deleting is there, with the password and a code); signed out, the sign in comes first
+  else if (new URLSearchParams(location.search).get("go") === "delete") {
+    try { const q = new URLSearchParams(location.search); q.delete("go"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}
+    if (sbUser && !ageHeld) { root("settings"); setTimeout(() => { try { toast("Scroll down to Danger zone, then Delete account"); } catch (e) {} }, 800); }
+    else setTimeout(() => { try { toast("Sign in, then go to Settings, Danger zone, Delete account"); } catch (e) {} }, 800);
+  }
   // the link of a "Confirm your email" email (through /confirmed/): the sign in page says so
   else if (new URLSearchParams(location.search).get("confirmed") === "1") {
     try { const q = new URLSearchParams(location.search); q.delete("confirmed"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "")); } catch (e) {}

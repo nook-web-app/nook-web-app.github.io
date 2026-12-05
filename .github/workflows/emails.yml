@@ -30,8 +30,9 @@ jobs:
             --rawfile change $t/change-email.html --rawfile reset $t/reset-password.html \
             --rawfile pw $t/password-changed.html --rawfile em $t/email-changed.html \
             --rawfile linked $t/signin-linked.html --rawfile removed $t/signin-removed.html \
-            --rawfile confirm $t/confirm-signup.html --rawfile code $t/code.html \
+            --rawfile confirm $t/confirm-signup.html --rawfile code $t/code.html --rawfile lapsed $t/lapsed.html \
             '{rate_limit_email_sent: 100,
+              mailer_subjects_magic_link: "Still there? You can delete your Nook account", mailer_templates_magic_link_content: $lapsed,
               mailer_subjects_confirmation: "Confirm your Nook email", mailer_templates_confirmation_content: $confirm,
               mailer_subjects_reauthentication: "{{ .Token }} is your Nook code", mailer_templates_reauthentication_content: $code,
               mailer_subjects_email_change: "Confirm your Nook email change", mailer_templates_email_change_content: $change,

@@ -12,6 +12,9 @@ const cors = {
 // a device that signed in less than this long ago cannot change the password or the email (a reset link from the email is not held to it):
 // somebody who got hold of a password cannot take the account over in seconds, and the real owner gets the alert emails in the meantime
 const NEW_DEVICE_MS = 24 * 3600 * 1000;
+// the owner asked to switch off the password rules for now (the one day wait on a new device, the once a week limit and
+// "you already used this password"); set back to false when the owner says so
+const PW_RULES_OFF = true;
 // accounts made before passwords were mixed with the server secret (pepper.ts) may still have a plain one; a plain password on a newer
 // account can only have been set straight at the login server, around Nook's rules, so it is not accepted
 const LEGACY_BEFORE = Date.parse("2026-11-15T00:00:00Z");
@@ -117,7 +120,7 @@ Deno.serve(async (req) => {
       // somebody who just opened the link of a reset email may set a new password without the old one; everybody else must prove the old one
       if (!recovering(jwt, user)) {
         const age = await sessionAge(jwt);
-        if (age < NEW_DEVICE_MS) return newDevice(age, "password");
+        if (!PW_RULES_OFF && age < NEW_DEVICE_MS) return newDevice(age, "password");
         const current = typeof body.current === "string" ? body.current : "";
         if (!current) return json({ error: "no_password" }, 400);
         if (current.trim() === next) return json({ error: "setpw_failed", code: "same_password", message: "New password should be different from the old password." }, 400);
@@ -129,7 +132,7 @@ Deno.serve(async (req) => {
       const mixedNew = await pepper(admin, next);
       // no going back to an older password; a change once a week (a reset by email is not held to the week)
       const reset = recovering(jwt, user);
-      const chk = await admin.rpc("nook_pw_check", { p_user: user!.id, p_mixed: mixedNew, p_week: !reset });
+      const chk = PW_RULES_OFF ? { data: "ok", error: null } : await admin.rpc("nook_pw_check", { p_user: user!.id, p_mixed: mixedNew, p_week: !reset });
       if (chk.error) return json({ error: "server" }, 500);
       if (chk.data === "reused") return json({ error: "setpw_failed", code: "reused_password", message: "You already used this password before. Pick a new one." }, 400);
       if (typeof chk.data === "string" && chk.data.startsWith("week:")) {

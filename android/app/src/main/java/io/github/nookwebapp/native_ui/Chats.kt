@@ -515,7 +515,8 @@ private fun DmMedia(md: JSONObject, other: String, m: DmMsg, i: Int, modifier: M
     val dims = path?.let { Photos.size(it) } ?: if (md.optInt("w") > 0) md.optInt("w") to md.optInt("h") else null
     val ar = dims?.let { it.first.toFloat() / it.second }
     val maxW = minOf(conf.screenWidthDp * 0.72f, 360f).let { if (ar != null) minOf(it, conf.screenHeightDp * 0.56f * ar) else it }.dp
-    Box(modifier.width(maxW).then(if (ar != null) Modifier.aspectRatio(ar) else Modifier.heightIn(min = 140.dp)).clip(RoundedCornerShape(Rad.m)).background(c.bg2).then(if (path == null) Modifier.shimmer() else Modifier)) {
+    // the frame takes the hold too, so a photo that is still loading (shimmer, no picture yet) opens the same menu as a loaded one
+    Box(modifier.width(maxW).then(if (ar != null) Modifier.aspectRatio(ar) else Modifier.heightIn(min = 140.dp)).clip(RoundedCornerShape(Rad.m)).background(c.bg2).then(if (path == null) Modifier.shimmer() else Modifier).tapHold(onClick = {}, onLong = onLong)) {
         val p = path
         if (p != null) Pic(p, Modifier.matchParentSize().tapHold(onClick = {
             app.scope.launch {

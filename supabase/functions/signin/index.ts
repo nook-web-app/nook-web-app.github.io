@@ -94,6 +94,8 @@ Deno.serve(async (req) => {
       const redirect = typeof (body as { redirectTo?: unknown }).redirectTo === "string" && /^https:\/\/nook-web-app\.github\.io\//.test((body as { redirectTo: string }).redirectTo) ? (body as { redirectTo: string }).redirectTo : "https://nook-web-app.github.io/";
       const t = await admin.rpc("nook_email_ticket", { p_user: user!.id, p_email: next });
       if (t.error) return json({ error: "server" }, 500);
+      // the confirmation links of the change turn into a login only when Nook sent them (nook_token_hook)
+      await admin.rpc("nook_session_ticket", { p_user: user!.id, p_kind: "email", p_secs: 65 * 60 });
       const r = await fetch(URL_ + "/auth/v1/user?redirect_to=" + encodeURIComponent(redirect), {
         method: "PUT",
         headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
@@ -381,6 +383,8 @@ async function signup(email: string, password0: string, ip: string, username: st
     if (code === "email_exists" || code === "user_already_exists" || /already (been )?registered/i.test(error.message)) return json({ error: "signup_failed", code: "", message: "Could not sign up. Try again later.", status: 400 }, 400);
     return json({ error: "signup_failed", code, message: error.message, status: (error as { status?: number }).status || 400 }, 400);
   }
+  // the confirmation link turns into a login only when Nook sent it (nook_token_hook); it works for an hour
+  if (data.user && data.user.id) await admin.rpc("nook_session_ticket", { p_user: data.user.id, p_kind: "signup", p_secs: 65 * 60 });
   return json({ user: { id: data.user ? data.user.id : null }, session: data.session ? { access_token: data.session.access_token, refresh_token: data.session.refresh_token } : null });
 }
 

@@ -36,13 +36,16 @@ language sql security definer set search_path = public as $$
 revoke execute on function public.nook_session_ticket(uuid, text, int) from public, anon, authenticated;
 grant execute on function public.nook_session_ticket(uuid, text, int) to service_role;
 
+-- the login server names its email links "otp", "magiclink", "recovery" or "email" in ways that do not follow the kind of link, so any
+-- ticket Nook granted just before counts: the reset email and the passkey sign in (totp, passkey), the signup confirmation and the email
+-- change links (signin)
 create or replace function public.nook_token_hook(event jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare m text := coalesce(event->>'authentication_method', '');
 begin
-  if m in ('otp', 'magiclink', 'recovery') and not exists (
+  if m in ('otp', 'magiclink', 'recovery', 'email') and not exists (
     select 1 from public.nook_session_tickets t
-    where t.user_id = (event->>'user_id')::uuid and t.kind = case when m = 'recovery' then 'recovery' else 'otp' end and t.expires_at > now()) then
+    where t.user_id = (event->>'user_id')::uuid and t.expires_at > now()) then
     return jsonb_build_object('error', jsonb_build_object('http_code', 403, 'message', 'Sign in through the Nook app or website.'));
   end if;
   return jsonb_build_object('claims', event->'claims');

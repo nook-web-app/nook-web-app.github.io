@@ -141,6 +141,7 @@ const P = {
   pass: '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.6"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   backup: '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.7 4.7 4.7 0 0 1 17.5 18z"/><path d="M12 15v-5M9.5 12l2.5-2.5 2.5 2.5"/>',
+  archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/>',
   eyeoff: '<defs><mask id="eom"><rect width="24" height="24" fill="#fff" stroke="none"/><path d="M20 4L4 20" stroke="#000" stroke-width="4"/></mask></defs><g mask="url(#eom)"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></g><path d="M20 4L4 20"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
@@ -325,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.50";
+const APP_VERSION = "3.49.51";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1758,6 +1759,8 @@ function postCard(p, o) {
   const av = p.ai ? zenAv(40) : p.ra ? rAv(p.ra, 40) : avatar(40);
   if (p.ra) av.addEventListener("click", e => { e.stopPropagation(); go({ r: "user", id: p.ra.id }); });
   const c = h("article", { class: "post" + (o.rep ? " rep" : "") + (o.line ? " line" : "") + (p.id === fresh ? " fresh" : ""), style: o.d ? "--d:" + Math.min(o.d, 3) : null, onclick: () => go({ r: "thread", id: p.id }) }, h("div", { class: "avc" }, av), col);
+  // inert: a copy shown outside the feeds (an archived post): nothing opens and no sheet
+  if (o.inert) { c.onclick = null; c.style.cursor = "default"; return c; }
   if (!p.ra) longPress(c, () => postSheet(p));
   return c;
 }
@@ -1834,7 +1837,7 @@ function postSheet(p) {
   if (!p.parent) items.push({ icon: "pin", label: p.pinned ? "Unpin from profile" : "Pin to profile", fn: () => togglePin(p) });
   items.push({ icon: "list", label: "Add to list", fn: () => listSheet(p) });
   items.push({ icon: "edit", label: "Edit post", fn: () => openCompose({ edit: p.id }) });
-  if (!p.parent) items.push({ icon: "eyeoff", label: "Archive post", fn: () => archivePost(p) });
+  if (!p.parent) items.push({ icon: "archive", label: "Archive post", fn: () => archivePost(p) });
   items.push({ icon: "trash", label: "Delete post", danger: true, fn: () => {
     const n = flat(p.id, 0, []).length;
     confirmSheet(n ? "Delete this post and its " + n + (n === 1 ? " reply?" : " replies?") : "Delete this post?", "Delete", () => deletePost(p));
@@ -1857,14 +1860,12 @@ function archivedV() {
   const list = h("div");
   main.append(list);
   list.append(loadingEl());
-  const none = () => { list.textContent = ""; list.append(emptyState("eyeoff", "No archived posts. Only you see the posts you archive.")); };
+  const none = () => { list.textContent = ""; list.append(emptyState("archive", "No archived posts. Only you see the posts you archive.")); };
   withTimeout(sb.from("posts").select("id, body, created_at, media_url").eq("user_id", sbUser.id).not("archived_at", "is", null).order("archived_at", { ascending: false }).limit(200)).then(({ data, error }) => {
     if (error) { failBox(list, "Could not load archived posts.", () => render()); return; }
     list.textContent = "";
     if (!data || !data.length) { none(); return; }
     data.forEach(r => {
-      let imgs = [];
-      try { imgs = r.media_url ? (r.media_url[0] === "[" ? JSON.parse(r.media_url) : [r.media_url]) : []; } catch (e) {}
       const back = h("button", { class: "ghost", onclick: async e => {
         e.stopPropagation();
         back.disabled = true;
@@ -1875,10 +1876,10 @@ function archivedV() {
         loadFeed().catch(() => {});
         if (!list.children.length) none();
       } }, "Unarchive");
-      const txt = (r.body || "").trim();
-      const el = h("div", { class: "lrow" },
-        h("div", { class: "nm" }, h("b", {}, txt ? cutText(txt, 140) : imgs.length ? (imgs.length === 1 ? "A photo" : imgs.length + " photos") : "Post"), h("span", { class: "sub" }, ago(Date.parse(r.created_at)))),
-        back);
+      // the whole post as it looks in the feed (no actions, nothing to open), with Unarchive under it
+      const card = postCard({ id: "a" + r.id, remote: r.id, text: r.body || "", t: Date.parse(r.created_at), imgs: parseMedia(r.media_url), parent: null, edited: false, liked: false, reposted: false, saved: false, lc: 0, rpc: 0, shc: 0, svc: 0 }, { compact: true, inert: true });
+      card.style.borderBottom = "none";
+      const el = h("div", { style: "border-bottom:1px solid var(--line)" }, card, h("div", { style: "padding:0 16px 12px 66px" }, back));
       list.append(el);
     });
   }).catch(() => failBox(list, "Could not load archived posts.", () => render()));
@@ -3236,7 +3237,7 @@ function settingsV() {
   main.append(sec("Your account"));
   main.append(h("div", { class: "group" },
     row(ic("close", 22), "Blocked accounts", "People you blocked", () => go({ r: "blocked" })),
-    row(ic("eyeoff", 22), "Archived posts", "Only you see them", () => go({ r: "archived" })),
+    row(ic("archive", 22), "Archived posts", "Only you see them", () => go({ r: "archived" })),
     row(ic("eyeoff", 22), "Hidden chats", "Chats you hid", () => go({ r: "hidden" })),
     row(ic("moon", 22), "Deactivate account", "Hidden until you sign back in", () => stepModal("Deactivate account", [{
       note: "Your account is hidden until you sign in again. Type your password to confirm it is you.", label: "Deactivate",

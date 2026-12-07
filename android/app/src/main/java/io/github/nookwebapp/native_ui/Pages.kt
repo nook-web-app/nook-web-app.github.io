@@ -255,7 +255,7 @@ fun SettingsScreen() {
             Group {
                 SRow(ic("close", 22.dp), "Blocked accounts", "People you blocked") { app.go(Route.Blocked) }
                 SRow(ic("eyeoff", 22.dp), "Hidden chats", "Chats you hid") { app.go(Route.Hidden) }
-                SRow(ic("eyeoff", 22.dp), "Archived posts", "Only you see them") { app.go(Route.Archived) }
+                SRow(ic("archive", 22.dp), "Archived posts", "Only you see them") { app.go(Route.Archived) }
                 SRow(ic("moon", 22.dp), "Deactivate account", "Hidden until you sign back in", last = true) { app.panels.add(Panel.Deactivate) }
             }
             Sec("Your data")

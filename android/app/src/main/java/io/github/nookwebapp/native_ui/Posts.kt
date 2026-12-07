@@ -290,14 +290,15 @@ private fun Modifier.freshIn(on: Boolean): Modifier {
 // lab: the small line above (reposted / pinned), rep/d: a reply indented by its depth, line: an earlier post of the
 // thread joined to the next by a line under the avatar, compact: no actions
 @Composable
-fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false) {
+fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, inert: Boolean = false) {
     val app = LocalApp.current
     val c = LocalNook.current
     val isFresh by remember(p.id) { derivedStateOf { app.fresh == p.id } }
     LaunchedEffect(isFresh) { if (isFresh) { kotlinx.coroutines.delay(700); app.fresh = null } }
-    val open = { app.go(Route.Thread(p.id)) }
+    // inert: a copy shown outside the feeds (an archived post), nothing to open
+    val open = { if (!inert) app.go(Route.Thread(p.id)) }
     // only one's own posts open their sheet with a hold
-    val hold: (() -> Unit)? = if (p.ra == null) ({ app.buzz(); postSheet(app, p) }) else null
+    val hold: (() -> Unit)? = if (p.ra == null && !inert) ({ app.buzz(); postSheet(app, p) }) else null
     Row(
         Modifier.fillMaxWidth().freshIn(isFresh).probe("post:" + p.id).then(if (line) Modifier else Modifier.lineBelow(c.line))
             // .post.line .avc::after: a 2dp line from 4dp under the avatar down to the next post of the thread
@@ -400,7 +401,7 @@ fun postSheet(app: AppState, p: LPost) {
         if (p.parent == null) SheetItem(if (p.pinned) "Unpin from profile" else "Pin to profile", "pin") { app.togglePin(p) } else null,
         SheetItem("Add to list", "list") { app.listSheet(p) },
         SheetItem("Edit post", "edit") { app.panels.add(Panel.Compose(edit = p.id)) },
-        if (p.parent == null) SheetItem("Archive post", "eyeoff") { app.on.archivePost(p) } else null,
+        if (p.parent == null) SheetItem("Archive post", "archive") { app.on.archivePost(p) } else null,
         SheetItem("Delete post", "trash", danger = true) {
             val n = app.store.flat(p.id).size
             app.confirm(if (n > 0) "Delete this post and its $n " + (if (n == 1) "reply?" else "replies?") else "Delete this post?", "Delete") { app.deletePost(p) }

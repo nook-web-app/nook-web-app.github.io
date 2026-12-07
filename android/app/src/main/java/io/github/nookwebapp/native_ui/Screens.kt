@@ -514,20 +514,16 @@ fun ArchivedScreen() {
             when {
                 fail -> item { Fail("Could not load archived posts.") { fail = false; tries++ } }
                 l == null -> item { Loading() }
-                l.isEmpty() -> item { Empty("eyeoff", "No archived posts. Only you see the posts you archive.") }
+                l.isEmpty() -> item { Empty("archive", "No archived posts. Only you see the posts you archive.") }
                 else -> items(l, key = { it.optString("id") }) { r ->
                     var busy by remember { mutableStateOf(false) }
                     val id = r.optString("id")
-                    val body = r.optString("body").trim()
-                    val media = r.optString("media_url")
-                    val n = if (media.isEmpty() || r.isNull("media_url")) 0 else if (media.startsWith("[")) runCatching { org.json.JSONArray(media).length() }.getOrDefault(1) else 1
-                    val title = if (body.isNotEmpty()) cutText(body, 140) else if (n == 1) "A photo" else if (n > 1) "$n photos" else "Post"
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            T(title, Fs.md, FontWeight.Bold, maxLines = 3)
-                            T(whenText(parseIso(r.optString("created_at"))), Fs.sm, color = c.muted)
+                    val post = remember(id) { LPost("a$id", r.optString("body"), parseIso(r.optString("created_at")), app.on.parseMedia(r.opt("media_url")), null, remote = id) }
+                    Column(Modifier.fillMaxWidth()) {
+                        PostCard(post, compact = true, line = true, inert = true)
+                        Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(start = 66.dp, end = 16.dp, bottom = 12.dp)) {
+                            Pill("Unarchive", Btn.Ghost, small = true, enabled = !busy) { busy = true; scope.launch { if (app.on.unarchive(id)) rows = rows?.filter { it.optString("id") != id } else busy = false } }
                         }
-                        Pill("Unarchive", Btn.Ghost, small = true, enabled = !busy) { busy = true; scope.launch { if (app.on.unarchive(id)) rows = rows?.filter { it.optString("id") != id } else busy = false } }
                     }
                 }
             }

@@ -30,6 +30,7 @@ val ICONS: Map<String, Ic> = mapOf(
     "pin" to Ic(listOf(El("M12 17v5M8 3h8l-1 7 3 4H6l3-4z", 2.0f, false, true)), listOf(), null),
     "list" to Ic(listOf(El("M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01", 2.0f, false, true)), listOf(), null),
     "sliders" to Ic(listOf(El("M4 6h8.5M17.5 6H20M4 12h2.5M11.5 12H20M4 18h10.5M19.5 18H20", 2.0f, false, true), El("M12.5 6.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0z", 2.0f, false, true), El("M6.5 12.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0z", 2.0f, false, true), El("M14.5 18.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0z", 2.0f, false, true)), listOf(), null),
+    "archive" to Ic(listOf(El("M3 4h18v4H3zM5 8v12h14V8M10 12h4", 2.0f, false, true)), listOf(), null),
     "trash" to Ic(listOf(El("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", 2.0f, false, true)), listOf(), null),
     "copy" to Ic(listOf(El("M11.0 9.0h7.0a2.0 2.0 0 0 1 2.0 2.0v7.0a2.0 2.0 0 0 1 -2.0 2.0h-7.0a2.0 2.0 0 0 1 -2.0 -2.0v-7.0a2.0 2.0 0 0 1 2.0 -2.0z", 2.0f, false, true), El("M5 15V6a2 2 0 0 1 2-2h9", 2.0f, false, true)), listOf(), null),
     "check" to Ic(listOf(El("M5 12l5 5 9-10", 2.0f, false, true)), listOf(), null),

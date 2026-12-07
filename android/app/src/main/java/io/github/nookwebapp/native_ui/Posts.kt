@@ -400,6 +400,7 @@ fun postSheet(app: AppState, p: LPost) {
         if (p.parent == null) SheetItem(if (p.pinned) "Unpin from profile" else "Pin to profile", "pin") { app.togglePin(p) } else null,
         SheetItem("Add to list", "list") { app.listSheet(p) },
         SheetItem("Edit post", "edit") { app.panels.add(Panel.Compose(edit = p.id)) },
+        if (p.parent == null) SheetItem("Archive post", "eyeoff") { app.on.archivePost(p) } else null,
         SheetItem("Delete post", "trash", danger = true) {
             val n = app.store.flat(p.id).size
             app.confirm(if (n > 0) "Delete this post and its $n " + (if (n == 1) "reply?" else "replies?") else "Delete this post?", "Delete") { app.deletePost(p) }

@@ -22,6 +22,7 @@ sealed interface Route {
     data object Notifs : Route
     data object AccountInfo : Route
     data object Blocked : Route
+    data object Archived : Route
     data object Hidden : Route
     data object Banned : Route
     data object Age : Route

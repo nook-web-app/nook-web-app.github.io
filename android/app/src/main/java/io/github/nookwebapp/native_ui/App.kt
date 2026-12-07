@@ -126,6 +126,7 @@ private fun PageFor(r: Route) = when (r) {
     Route.Blocked -> BlockedScreen()
     Route.AccountInfo -> AccountInfoScreen()
     Route.Hidden -> HiddenScreen()
+    Route.Archived -> ArchivedScreen()
     Route.Banned -> BannedScreen()
     Route.Age -> AgeScreen()
     Route.Zen -> ZenScreen()

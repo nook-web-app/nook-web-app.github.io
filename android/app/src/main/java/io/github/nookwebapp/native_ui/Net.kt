@@ -82,6 +82,7 @@ class Q(val table: String) {
     fun gte(col: String, v: Any) = f(col, "gte.$v")
     fun lt(col: String, v: Any) = f(col, "lt.$v")
     fun isNull(col: String) = f(col, "is.null")
+    fun notNull(col: String) = f(col, "not.is.null")
     fun inList(col: String, vs: Collection<Any>) = f(col, "in.(" + vs.joinToString(",") { quote(it.toString()) } + ")")
     fun or(expr: String) = apply { params.add("or" to "($expr)") }
     fun order(col: String, asc: Boolean = true) = apply { orders.add(col + if (asc) ".asc" else ".desc") }

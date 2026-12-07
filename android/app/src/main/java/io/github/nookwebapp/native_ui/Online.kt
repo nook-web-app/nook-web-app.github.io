@@ -233,8 +233,10 @@ class Online(val app: AppState) {
         // posts of mine that the server no longer has (removed by the AI check or deleted elsewhere) go away here too
         val mine = s.posts.filter { it.remote != null && it.mine && System.currentTimeMillis() - it.t > 120_000 }.take(200)
         if (mine.isNotEmpty()) {
-            val alive = Sb.get(Q("posts").select("id").inList("id", mine.map { it.remote!! }))
-            if (alive.ok) { val okIds = alive.rows.map { it.optString("id") }.toSet(); dropLocalPosts(mine.filter { it.remote !in okIds }.map { it.remote!! }) }
+            // a post archived on another device goes from this one too
+            var alive = Sb.get(Q("posts").select("id, archived_at").inList("id", mine.map { it.remote!! }))
+            if (!alive.ok) alive = Sb.get(Q("posts").select("id").inList("id", mine.map { it.remote!! }))
+            if (alive.ok) { val okIds = alive.rows.filter { it.isNull("archived_at") || !it.has("archived_at") }.map { it.optString("id") }.toSet(); dropLocalPosts(mine.filter { it.remote !in okIds }.map { it.remote!! }) }
         }
         val lcM = HashMap<String, Int>(); likeRows.forEach { r -> val k = r.optString("post_id"); lcM[k] = (lcM[k] ?: 0) + 1 }
         val rcM = HashMap<String, Int>(); repostRows.forEach { r -> val k = r.optString("post_id"); rcM[k] = (rcM[k] ?: 0) + 1 }
@@ -687,6 +689,33 @@ class Online(val app: AppState) {
         val dropped = ed.media.filter { it !in all }.mapNotNull { Sb.pathOf(it, "media") }
         ed.media = all; app.persist()
         if (dropped.isNotEmpty()) app.scope.launch { Sb.remove("media", dropped) }
+        return true
+    }
+
+    // archivePost(): the post is only seen by me (Settings, Archived posts) and leaves the feeds and the profile until it is brought back
+    fun archivePost(p: LPost) {
+        val me = uid
+        val rid = p.remote
+        if (me == null || rid == null) { app.say("Wait for the post to finish uploading"); return }
+        app.scope.launch {
+            val r = Sb.update(Q("posts").eq("id", rid), JSONObject().put("archived_at", java.time.Instant.now().toString()))
+            if (!r.ok) { app.say("Could not archive the post"); return@launch }
+            if (p.pinned) Sb.update(Q("accounts").eq("id", me), JSONObject().put("pinned_post_id", JSONObject.NULL))
+            dropLocalPosts(listOf(rid))
+            app.say("Archived. Find it in Settings")
+        }
+    }
+    // my archived posts, newest archive first (null when they could not be read)
+    suspend fun archivedPosts(): List<JSONObject>? {
+        val me = uid ?: return null
+        val r = Sb.get(Q("posts").select("id, body, created_at, media_url").eq("user_id", me).notNull("archived_at").order("archived_at", false).limit(200))
+        return if (r.ok) r.rows else null
+    }
+    suspend fun unarchive(id: String): Boolean {
+        val r = Sb.update(Q("posts").eq("id", id), JSONObject().put("archived_at", JSONObject.NULL))
+        if (!r.ok) { app.say("Could not bring it back"); return false }
+        app.say("Back on your profile")
+        loadFeed()
         return true
     }
 

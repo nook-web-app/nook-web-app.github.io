@@ -325,7 +325,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.49";
+const APP_VERSION = "3.49.50";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1834,11 +1834,54 @@ function postSheet(p) {
   if (!p.parent) items.push({ icon: "pin", label: p.pinned ? "Unpin from profile" : "Pin to profile", fn: () => togglePin(p) });
   items.push({ icon: "list", label: "Add to list", fn: () => listSheet(p) });
   items.push({ icon: "edit", label: "Edit post", fn: () => openCompose({ edit: p.id }) });
+  if (!p.parent) items.push({ icon: "eyeoff", label: "Archive post", fn: () => archivePost(p) });
   items.push({ icon: "trash", label: "Delete post", danger: true, fn: () => {
     const n = flat(p.id, 0, []).length;
     confirmSheet(n ? "Delete this post and its " + n + (n === 1 ? " reply?" : " replies?") : "Delete this post?", "Delete", () => deletePost(p));
   } });
   sheet(items);
+}
+// an archived post is only seen by me (Settings, Archived posts); it leaves the feeds and the profile until it is brought back
+async function archivePost(p) {
+  if (!sbUser || !p.remote) { toast("Wait for the post to finish uploading"); return; }
+  const { error } = await sb.from("posts").update({ archived_at: new Date().toISOString() }).eq("id", p.remote);
+  if (error) { toast("Could not archive the post"); return; }
+  if (p.pinned) sb.from("accounts").update({ pinned_post_id: null }).eq("id", sbUser.id).then(() => {});
+  while (stack.length > 1 && stack[stack.length - 1].r === "thread" && stack[stack.length - 1].id === p.id) { stack.pop(); scrolls.pop(); }
+  dropLocalPosts([p.remote]);
+  render();
+  toast("Archived. Find it in Settings");
+}
+function archivedV() {
+  topEl.append(bar(backBtn(), ttl("Archived posts")));
+  const list = h("div");
+  main.append(list);
+  list.append(loadingEl());
+  const none = () => { list.textContent = ""; list.append(emptyState("eyeoff", "No archived posts. Only you see the posts you archive.")); };
+  withTimeout(sb.from("posts").select("id, body, created_at, media_url").eq("user_id", sbUser.id).not("archived_at", "is", null).order("archived_at", { ascending: false }).limit(200)).then(({ data, error }) => {
+    if (error) { failBox(list, "Could not load archived posts.", () => render()); return; }
+    list.textContent = "";
+    if (!data || !data.length) { none(); return; }
+    data.forEach(r => {
+      let imgs = [];
+      try { imgs = r.media_url ? (r.media_url[0] === "[" ? JSON.parse(r.media_url) : [r.media_url]) : []; } catch (e) {}
+      const back = h("button", { class: "ghost", onclick: async e => {
+        e.stopPropagation();
+        back.disabled = true;
+        const { error: err } = await sb.from("posts").update({ archived_at: null }).eq("id", r.id);
+        if (err) { back.disabled = false; toast("Could not bring it back"); return; }
+        el.remove();
+        toast("Back on your profile");
+        loadFeed().catch(() => {});
+        if (!list.children.length) none();
+      } }, "Unarchive");
+      const txt = (r.body || "").trim();
+      const el = h("div", { class: "lrow" },
+        h("div", { class: "nm" }, h("b", {}, txt ? cutText(txt, 140) : imgs.length ? (imgs.length === 1 ? "A photo" : imgs.length + " photos") : "Post"), h("span", { class: "sub" }, ago(Date.parse(r.created_at)))),
+        back);
+      list.append(el);
+    });
+  }).catch(() => failBox(list, "Could not load archived posts.", () => render()));
 }
 async function togglePin(p) {
   if (!sbUser || !p.remote) { toast("Wait for the post to finish uploading"); return; }
@@ -3193,6 +3236,7 @@ function settingsV() {
   main.append(sec("Your account"));
   main.append(h("div", { class: "group" },
     row(ic("close", 22), "Blocked accounts", "People you blocked", () => go({ r: "blocked" })),
+    row(ic("eyeoff", 22), "Archived posts", "Only you see them", () => go({ r: "archived" })),
     row(ic("eyeoff", 22), "Hidden chats", "Chats you hid", () => go({ r: "hidden" })),
     row(ic("moon", 22), "Deactivate account", "Hidden until you sign back in", () => stepModal("Deactivate account", [{
       note: "Your account is hidden until you sign in again. Type your password to confirm it is you.", label: "Deactivate",
@@ -3846,9 +3890,11 @@ async function loadFeedNow(pre) {
   // posts of mine that the server no longer has (removed by the AI check or deleted elsewhere) go away here too
   const mine = S.posts.filter(p => p.remote && !p.ra && !p.ai && Date.now() - p.t > 120000).slice(0, 200);
   if (mine.length) {
-    const { data: alive, error: ae } = await sb.from("posts").select("id").in("id", mine.map(p => p.remote));
+    // a post archived on another device goes from this one too
+    let { data: alive, error: ae } = await sb.from("posts").select("id, archived_at").in("id", mine.map(p => p.remote));
+    if (ae) ({ data: alive, error: ae } = await sb.from("posts").select("id").in("id", mine.map(p => p.remote)));
     if (!ae && alive) {
-      const ok = new Set(alive.map(x => x.id));
+      const ok = new Set(alive.filter(x => !x.archived_at).map(x => x.id));
       if (dropLocalPosts(mine.filter(p => !ok.has(p.remote)).map(p => p.remote))) render();
     }
   }
@@ -8655,7 +8701,7 @@ function startRealtime() {
     .subscribe();
 }
 
-const VIEWS = { privacy: legalV, terms: legalV, auth: authV, user: userV, home: homeV, thread: threadV, profile: profileV, chat: chatV, conv: convV, saved: savedV, tag: tagV, lists: listsV, list: listV, settings: settingsV, zen: zenV, dm: dmV, notifs: notifsV, followers: c => followListV(c, "followers"), following: c => followListV(c, "following"), blocked: blockedV, account: accountV, hidden: hiddenChatsV, banned: bannedV, age: ageV, search: searchV };
+const VIEWS = { privacy: legalV, terms: legalV, auth: authV, user: userV, home: homeV, thread: threadV, profile: profileV, chat: chatV, conv: convV, saved: savedV, tag: tagV, lists: listsV, list: listV, settings: settingsV, zen: zenV, dm: dmV, notifs: notifsV, followers: c => followListV(c, "followers"), following: c => followListV(c, "following"), blocked: blockedV, archived: archivedV, account: accountV, hidden: hiddenChatsV, banned: bannedV, age: ageV, search: searchV };
 let lastProfileTap = 0;
 // double tap on the profile button: the first one goes back to the account used before, taps in a row after that walk down the list
 async function quickSwitch() {

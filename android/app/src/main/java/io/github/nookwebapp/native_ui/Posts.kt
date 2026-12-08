@@ -290,7 +290,7 @@ private fun Modifier.freshIn(on: Boolean): Modifier {
 // lab: the small line above (reposted / pinned), rep/d: a reply indented by its depth, line: an earlier post of the
 // thread joined to the next by a line under the avatar, compact: no actions
 @Composable
-fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, labIcon: String = "repost", onOpen: (() -> Unit)? = null, divider: Boolean = true) {
+fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, labIcon: String = "repost", onOpen: (() -> Unit)? = null, divider: Boolean = true, av: Boolean = true) {
     val app = LocalApp.current
     val c = LocalNook.current
     val isFresh by remember(p.id) { derivedStateOf { app.fresh == p.id } }
@@ -311,7 +311,7 @@ fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boole
             .padding(start = 16.dp, end = 16.dp).vpad(12.dp, 2.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PostAv(p, 40.dp, Modifier.probe("av:" + p.id).then(when { p.ra != null -> Modifier.tap { app.go(Route.User(p.ra.id)) }; else -> Modifier }))
+        if (av) PostAv(p, 40.dp, Modifier.probe("av:" + p.id).then(when { p.ra != null -> Modifier.tap { app.go(Route.User(p.ra.id)) }; else -> Modifier }))
         Column(Modifier.weight(1f)) {
             if (lab != null || (pin && p.pinned)) Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 NIcon(if (lab != null) labIcon else "pin", 14.dp, c.muted); T(lab ?: "Pinned post", Fs.sm, color = c.muted)

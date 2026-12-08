@@ -510,7 +510,7 @@ fun ArchivedScreen() {
     LaunchedEffect(tries) { val got = app.on.archivedPosts(); if (got == null) fail = true else rows = got }
     Page({ Bar("Archived posts", { BackBtn() }) }) {
         val l = rows
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
             when {
                 fail -> item { Fail("Could not load archived posts.") { fail = false; tries++ } }
                 l == null -> item { Loading() }
@@ -520,15 +520,13 @@ fun ArchivedScreen() {
                     val post = remember(id) { LPost("a$id", r.optString("body"), parseIso(r.optString("created_at")), app.on.parseMedia(r.opt("media_url")), null, remote = id) }
                     val gone = { rows = rows?.filter { it.optString("id") != id } }
                     // it looks like a post on the profile; the label says when it was archived, a tap or a hold offers what can be done
-                    // each one is a card of its own, with room around it, so two posts never run into each other
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(Rad.l)).background(c.bg2).padding(bottom = 10.dp)) {
-                    PostCard(post, lab = "Archived · " + ago(parseIso(r.optString("archived_at"))), labIcon = "archive", compact = true, divider = false, onOpen = {
+                    // no lines and no picture: they are all mine
+                    PostCard(post, lab = "Archived · " + ago(parseIso(r.optString("archived_at"))), labIcon = "archive", compact = true, divider = false, av = false, onOpen = {
                         app.open(listOf(
                             SheetItem("Unarchive", "archive") { scope.launch { if (app.on.unarchive(id)) gone() } },
                             SheetItem("Delete post", "trash", danger = true) { app.confirm("Delete this post?", "Delete") { scope.launch { if (app.on.deleteArchived(id)) gone() } } },
                         ))
                     })
-                    }
                 }
             }
         }

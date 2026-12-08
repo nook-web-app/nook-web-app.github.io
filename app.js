@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.54";
+const APP_VERSION = "3.49.55";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1857,7 +1857,7 @@ async function archivePost(p) {
 }
 function archivedV() {
   topEl.append(bar(backBtn(), ttl("Archived posts")));
-  const list = h("div", { style: "padding-block:6px" });
+  const list = h("div");
   main.append(list);
   list.append(loadingEl());
   const none = () => { list.textContent = ""; list.append(emptyState("archive", "No archived posts. Only you see the posts you archive.")); };
@@ -1884,10 +1884,12 @@ function archivedV() {
       // it looks like a post on the profile; the label says when it was archived, a tap or a hold offers what can be done
       const card = postCard({ id: "a" + r.id, remote: r.id, text: r.body || "", t: Date.parse(r.created_at), imgs: parseMedia(r.media_url), parent: null, edited: false, liked: false, reposted: false, saved: false, lc: 0, rpc: 0, shc: 0, svc: 0 },
         { compact: true, lab: () => "Archived · " + ago(Date.parse(r.archived_at)), labIcon: "archive", onOpen: () => sheet([{ icon: "archive", label: "Unarchive", fn: unarchive }, { icon: "trash", label: "Delete post", danger: true, fn: () => confirmSheet("Delete this post?", "Delete", del) }]) });
-      // each one is a card of its own, with room around it, so two posts never run into each other
+      // no lines and no picture: they are all mine
       card.style.borderBottom = "none";
-      card.style.paddingInline = "16px";
-      wrap = h("div", { style: "margin:6px 12px;background:var(--bg2);border-radius:var(--r-l);overflow:hidden;padding-bottom:10px" }, card);
+      card.style.paddingBottom = "10px";
+      const avc = card.querySelector(".avc");
+      if (avc) avc.remove();
+      wrap = card;
       list.append(wrap);
     });
   }).catch(() => failBox(list, "Could not load archived posts.", () => render()));

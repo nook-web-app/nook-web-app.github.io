@@ -708,8 +708,15 @@ class Online(val app: AppState) {
     // my archived posts, newest archive first (null when they could not be read)
     suspend fun archivedPosts(): List<JSONObject>? {
         val me = uid ?: return null
-        val r = Sb.get(Q("posts").select("id, body, created_at, media_url").eq("user_id", me).notNull("archived_at").order("archived_at", false).limit(200))
+        val r = Sb.get(Q("posts").select("id, body, created_at, media_url, archived_at").eq("user_id", me).notNull("archived_at").order("archived_at", false).limit(200))
         return if (r.ok) r.rows else null
+    }
+    // deleteArchived(): an archived post goes for good (its photos go with it on the server)
+    suspend fun deleteArchived(id: String): Boolean {
+        val r = Sb.delete(Q("posts").eq("id", id))
+        if (!r.ok) { app.say("Could not delete the post"); return false }
+        app.say("Post deleted")
+        return true
     }
     suspend fun unarchive(id: String): Boolean {
         val r = Sb.update(Q("posts").eq("id", id), JSONObject().put("archived_at", JSONObject.NULL))

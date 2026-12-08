@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.51";
+const APP_VERSION = "3.49.52";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1747,7 +1747,7 @@ function postCard(p, o) {
   o = o || {};
   const col = h("div", { class: "pc" });
   const lab = o.lab ? o.lab(p) : null;
-  if (lab) col.append(h("div", { class: "rt" }, ic("repost", 14), lab));
+  if (lab) col.append(h("div", { class: "rt" }, ic(o.labIcon || "repost", 14), lab));
   if (o.pin && p.pinned) col.append(h("div", { class: "rt" }, ic("pin", 14), "Pinned post"));
   const pname = p.ai ? "Zenith" : p.ra ? p.ra.name : S.profile.name, phand = p.ai ? "@zenith" : "@" + (p.ra ? p.ra.handle : S.profile.handle);
   col.append(h("div", { class: "ph2" }, pname ? h("span", { class: "pn" }, pname) : null, h("span", { class: "pu" }, phand), h("span", { class: "pt" }, ago(p.t))));
@@ -1759,8 +1759,8 @@ function postCard(p, o) {
   const av = p.ai ? zenAv(40) : p.ra ? rAv(p.ra, 40) : avatar(40);
   if (p.ra) av.addEventListener("click", e => { e.stopPropagation(); go({ r: "user", id: p.ra.id }); });
   const c = h("article", { class: "post" + (o.rep ? " rep" : "") + (o.line ? " line" : "") + (p.id === fresh ? " fresh" : ""), style: o.d ? "--d:" + Math.min(o.d, 3) : null, onclick: () => go({ r: "thread", id: p.id }) }, h("div", { class: "avc" }, av), col);
-  // inert: a copy shown outside the feeds (an archived post): nothing opens and no sheet
-  if (o.inert) { c.onclick = null; c.style.cursor = "default"; return c; }
+  // onOpen: a copy shown outside the feeds (an archived post): a tap or a hold calls it instead of opening the thread or the post sheet
+  if (o.onOpen) { c.onclick = () => o.onOpen(); longPress(c, o.onOpen); return c; }
   if (!p.ra) longPress(c, () => postSheet(p));
   return c;
 }
@@ -1861,26 +1861,29 @@ function archivedV() {
   main.append(list);
   list.append(loadingEl());
   const none = () => { list.textContent = ""; list.append(emptyState("archive", "No archived posts. Only you see the posts you archive.")); };
-  withTimeout(sb.from("posts").select("id, body, created_at, media_url").eq("user_id", sbUser.id).not("archived_at", "is", null).order("archived_at", { ascending: false }).limit(200)).then(({ data, error }) => {
+  withTimeout(sb.from("posts").select("id, body, created_at, media_url, archived_at").eq("user_id", sbUser.id).not("archived_at", "is", null).order("archived_at", { ascending: false }).limit(200)).then(({ data, error }) => {
     if (error) { failBox(list, "Could not load archived posts.", () => render()); return; }
     list.textContent = "";
     if (!data || !data.length) { none(); return; }
     data.forEach(r => {
-      const back = h("button", { class: "ghost", onclick: async e => {
-        e.stopPropagation();
-        back.disabled = true;
+      const gone = () => { card.remove(); if (!list.children.length) none(); };
+      const unarchive = async () => {
         const { error: err } = await sb.from("posts").update({ archived_at: null }).eq("id", r.id);
-        if (err) { back.disabled = false; toast("Could not bring it back"); return; }
-        el.remove();
+        if (err) { toast("Could not bring it back"); return; }
+        gone();
         toast("Back on your profile");
         loadFeed().catch(() => {});
-        if (!list.children.length) none();
-      } }, "Unarchive");
-      // the whole post as it looks in the feed (no actions, nothing to open), with Unarchive under it
-      const card = postCard({ id: "a" + r.id, remote: r.id, text: r.body || "", t: Date.parse(r.created_at), imgs: parseMedia(r.media_url), parent: null, edited: false, liked: false, reposted: false, saved: false, lc: 0, rpc: 0, shc: 0, svc: 0 }, { compact: true, inert: true });
-      card.style.borderBottom = "none";
-      const el = h("div", { style: "border-bottom:1px solid var(--line)" }, card, h("div", { style: "padding:0 16px 12px 66px" }, back));
-      list.append(el);
+      };
+      const del = async () => {
+        const { error: err } = await sb.from("posts").delete().eq("id", r.id);
+        if (err) { toast("Could not delete the post"); return; }
+        gone();
+        toast("Post deleted");
+      };
+      // it looks like a post on the profile; the label says when it was archived, a tap or a hold offers what can be done
+      const card = postCard({ id: "a" + r.id, remote: r.id, text: r.body || "", t: Date.parse(r.created_at), imgs: parseMedia(r.media_url), parent: null, edited: false, liked: false, reposted: false, saved: false, lc: 0, rpc: 0, shc: 0, svc: 0 },
+        { compact: true, lab: () => "Archived · " + ago(Date.parse(r.archived_at)), labIcon: "archive", onOpen: () => sheet([{ icon: "archive", label: "Unarchive", fn: unarchive }, { icon: "trash", label: "Delete post", danger: true, fn: () => confirmSheet("Delete this post?", "Delete", del) }]) });
+      list.append(card);
     });
   }).catch(() => failBox(list, "Could not load archived posts.", () => render()));
 }

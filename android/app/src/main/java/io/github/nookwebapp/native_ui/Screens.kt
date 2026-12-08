@@ -516,15 +516,16 @@ fun ArchivedScreen() {
                 l == null -> item { Loading() }
                 l.isEmpty() -> item { Empty("archive", "No archived posts. Only you see the posts you archive.") }
                 else -> items(l, key = { it.optString("id") }) { r ->
-                    var busy by remember { mutableStateOf(false) }
                     val id = r.optString("id")
                     val post = remember(id) { LPost("a$id", r.optString("body"), parseIso(r.optString("created_at")), app.on.parseMedia(r.opt("media_url")), null, remote = id) }
-                    Column(Modifier.fillMaxWidth()) {
-                        PostCard(post, compact = true, line = true, inert = true)
-                        Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(start = 66.dp, end = 16.dp, bottom = 12.dp)) {
-                            Pill("Unarchive", Btn.Ghost, small = true, enabled = !busy) { busy = true; scope.launch { if (app.on.unarchive(id)) rows = rows?.filter { it.optString("id") != id } else busy = false } }
-                        }
-                    }
+                    val gone = { rows = rows?.filter { it.optString("id") != id } }
+                    // it looks like a post on the profile; the label says when it was archived, a tap or a hold offers what can be done
+                    PostCard(post, lab = "Archived · " + ago(parseIso(r.optString("archived_at"))), labIcon = "archive", compact = true, onOpen = {
+                        app.open(listOf(
+                            SheetItem("Unarchive", "archive") { scope.launch { if (app.on.unarchive(id)) gone() } },
+                            SheetItem("Delete post", "trash", danger = true) { app.confirm("Delete this post?", "Delete") { scope.launch { if (app.on.deleteArchived(id)) gone() } } },
+                        ))
+                    })
                 }
             }
         }

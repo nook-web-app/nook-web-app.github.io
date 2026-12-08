@@ -290,15 +290,15 @@ private fun Modifier.freshIn(on: Boolean): Modifier {
 // lab: the small line above (reposted / pinned), rep/d: a reply indented by its depth, line: an earlier post of the
 // thread joined to the next by a line under the avatar, compact: no actions
 @Composable
-fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, inert: Boolean = false) {
+fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, labIcon: String = "repost", onOpen: (() -> Unit)? = null) {
     val app = LocalApp.current
     val c = LocalNook.current
     val isFresh by remember(p.id) { derivedStateOf { app.fresh == p.id } }
     LaunchedEffect(isFresh) { if (isFresh) { kotlinx.coroutines.delay(700); app.fresh = null } }
-    // inert: a copy shown outside the feeds (an archived post), nothing to open
-    val open = { if (!inert) app.go(Route.Thread(p.id)) }
+    // onOpen: a copy shown outside the feeds (an archived post): a tap or a hold calls it instead of opening the thread or the post sheet
+    val open = { if (onOpen != null) onOpen() else app.go(Route.Thread(p.id)) }
     // only one's own posts open their sheet with a hold
-    val hold: (() -> Unit)? = if (p.ra == null && !inert) ({ app.buzz(); postSheet(app, p) }) else null
+    val hold: (() -> Unit)? = if (onOpen != null) ({ app.buzz(); onOpen() }) else if (p.ra == null) ({ app.buzz(); postSheet(app, p) }) else null
     Row(
         Modifier.fillMaxWidth().freshIn(isFresh).probe("post:" + p.id).then(if (line) Modifier else Modifier.lineBelow(c.line))
             // .post.line .avc::after: a 2dp line from 4dp under the avatar down to the next post of the thread
@@ -314,7 +314,7 @@ fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boole
         PostAv(p, 40.dp, Modifier.probe("av:" + p.id).then(when { p.ra != null -> Modifier.tap { app.go(Route.User(p.ra.id)) }; else -> Modifier }))
         Column(Modifier.weight(1f)) {
             if (lab != null || (pin && p.pinned)) Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                NIcon(if (lab != null) "repost" else "pin", 14.dp, c.muted); T(lab ?: "Pinned post", Fs.sm, color = c.muted)
+                NIcon(if (lab != null) labIcon else "pin", 14.dp, c.muted); T(lab ?: "Pinned post", Fs.sm, color = c.muted)
             }
             PostHead(nameOf(app, p), handleOf(app, p), ago(p.t), p.id)
             if (replyTo && p.parent != null) Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

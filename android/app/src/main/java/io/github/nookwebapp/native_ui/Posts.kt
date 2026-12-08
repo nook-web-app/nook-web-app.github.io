@@ -290,7 +290,7 @@ private fun Modifier.freshIn(on: Boolean): Modifier {
 // lab: the small line above (reposted / pinned), rep/d: a reply indented by its depth, line: an earlier post of the
 // thread joined to the next by a line under the avatar, compact: no actions
 @Composable
-fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, labIcon: String = "repost", onOpen: (() -> Unit)? = null) {
+fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boolean = false, rep: Boolean = false, d: Int = 0, line: Boolean = false, compact: Boolean = false, nc: Boolean = false, labIcon: String = "repost", onOpen: (() -> Unit)? = null, divider: Boolean = true) {
     val app = LocalApp.current
     val c = LocalNook.current
     val isFresh by remember(p.id) { derivedStateOf { app.fresh == p.id } }
@@ -300,7 +300,7 @@ fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boole
     // only one's own posts open their sheet with a hold
     val hold: (() -> Unit)? = if (onOpen != null) ({ app.buzz(); onOpen() }) else if (p.ra == null) ({ app.buzz(); postSheet(app, p) }) else null
     Row(
-        Modifier.fillMaxWidth().freshIn(isFresh).probe("post:" + p.id).then(if (line) Modifier else Modifier.lineBelow(c.line))
+        Modifier.fillMaxWidth().freshIn(isFresh).probe("post:" + p.id).then(if (line || !divider) Modifier else Modifier.lineBelow(c.line))
             // .post.line .avc::after: a 2dp line from 4dp under the avatar down to the next post of the thread
             .then(if (!line) Modifier else Modifier.drawBehind {
                 val x = (16 + (if (rep) 14 * minOf(d, 3) else 0) + 19).dp.toPx()

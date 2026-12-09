@@ -83,8 +83,8 @@ fun Online.zAsk(chat: LChat, m: LMsg) {
         var failed = false
         try {
             val t = Keep.around(app.ctx) { zStream(history) { full = it.replace(Regex("\\s*\\n+\\s*"), " "); ai.text = full } }
-            if (t.isEmpty()) { failed = true; ai.text = "Zenith did not answer. Try again" } else ai.text = t.replace(Regex("\\s*\\n+\\s*"), " ")
-        } catch (e: Exception) { failed = true; ai.text = "Zenith is not reachable right now. Try again" }
+            if (t.isEmpty()) { failed = true; ai.text = "Zenith didn't answer, try again" } else ai.text = t.replace(Regex("\\s*\\n+\\s*"), " ")
+        } catch (e: Exception) { failed = true; ai.text = "Couldn't reach Zenith, try again" }
         app.zenTyping.remove(chat.id)
         // an error line stays on the screen for a moment but is never saved as something Zenith said
         if (failed) { app.say(ai.text) } else {
@@ -109,7 +109,7 @@ suspend fun Online.zenInDm(l: LiveDm, sentText: String, srcs: List<String>) {
     l.rows.add(ghost)
     val reply = runCatching { Keep.around(app.ctx) { zGen(ZSYS_REPLY + " This is a chat between two people, Person A and Person B, and Zenith is in it. Answer the last message that mentions Zenith. In this chat you may ask a short question back, this overrides the earlier rule about questions.", hist.joinToString("\n"), srcs.take(3)) } }.getOrDefault("")
     l.rows.remove(ghost)
-    if (reply.isEmpty()) { app.say("Zenith is not reachable right now"); return }
+    if (reply.isEmpty()) { app.say("Couldn't reach Zenith"); return }
     app.ctx?.let { c -> if (!app.foreground) Notify.show(c, "Zenith", reply.take(180), "dm:" + l.id, reply.hashCode()) }
     val nb = DmMsg(null, me, l.id, "", JSONArray(), isoNow(), null).apply { ai = true; text = reply; tmp = true; fresh = true }
     l.rows.add(nb)
@@ -120,7 +120,7 @@ suspend fun Online.zenInDm(l: LiveDm, sentText: String, srcs: List<String>) {
         val at = l.rows.indexOf(nb)
         l.rows.removeAll { it.id == saved.id }
         if (at >= 0) { l.rows.remove(nb); l.rows.add(minOf(at, l.rows.size), saved) }
-    } catch (e: Exception) { l.rows.remove(nb); app.say("Could not send Zenith's answer") }
+    } catch (e: Exception) { l.rows.remove(nb); app.say("Couldn't send Zenith's answer") }
 }
 
 // ---- his mirror in zenith_docs ----
@@ -607,7 +607,7 @@ fun Online.zDm(chat: LChat, m: LMsg) {
         var r = runCatching { Keep.around(app.ctx) { Sb.fn("zenith", body, timeoutS = 60) } }.getOrNull()
         if (r == null || !r.ok || !r.body.has("mode")) { kotlinx.coroutines.delay(2500); r = runCatching { Keep.around(app.ctx) { Sb.fn("zenith", body, timeoutS = 60) } }.getOrNull() }
         val j = r?.body
-        if (r == null || !r.ok || j == null || !j.has("mode")) { if (r == null || r.status == 0) app.say("Could not reach Zenith"); return@launch }
+        if (r == null || !r.ok || j == null || !j.has("mode")) { if (r == null || r.status == 0) app.say("Couldn't reach Zenith"); return@launch }
         if (j.has("calls")) { app.zCalls = j.optBoolean("calls"); app.saveZ() }
         when (j.optString("mode")) {
             "blocked" -> { app.zUndelivered = m.t; app.saveZ() }

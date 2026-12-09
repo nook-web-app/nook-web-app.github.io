@@ -101,7 +101,7 @@ fun ChatsScreen() {
                 LRow({ ZenAv(48.dp) }, s.chats.firstOrNull { it.id == ZDM }?.name ?: "Zenith", sub, last?.let { ago(it.t) }) { app.zenDm(); app.go(Route.Conv(ZDM)) }
             }
             items(convos, key = { "d" + it.other }) { cv -> ConvoRow(cv) }
-            if ((dm.inbox != null || on.me == null) && convos.isEmpty() && s.chats.isEmpty() && inboxFailed) item { Empty("smile", "Could not load your chats. Pull to try again, or check the connection.") }
+            if ((dm.inbox != null || on.me == null) && convos.isEmpty() && s.chats.isEmpty() && inboxFailed) item { Empty("smile", "Couldn't load your chats. Pull to try again, or check the connection.") }
             else if ((dm.inbox != null || on.me == null) && convos.isEmpty() && s.chats.isEmpty()) item { Empty("smile", "Say hi to yourself.") { Pill("New chat") { app.newChat() } } }
             items(local, key = { it.id }) { ch ->
                 val last = ch.msgs.lastOrNull()
@@ -208,7 +208,7 @@ fun DmScreen(id: String) {
         ToBottomButton(list, unread, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp).zIndex(2f))
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = list, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(top = 14.dp, bottom = 8.dp)) {
             if (!l.loaded && l.rows.isEmpty()) item { Loading() }
-            else if (l.failed && l.rows.isEmpty()) item { Empty(null, "Could not load messages. Trying again...") }
+            else if (l.failed && l.rows.isEmpty()) item { Empty(null, "Couldn't load messages. Trying again...") }
             else if (l.rows.isEmpty()) item { Empty("chat", "No messages yet. Say hi.", iconSize = 48.dp) }
             items(l.rows, key = { it.id?.toString() ?: ("t" + System.identityHashCode(it)) }) { m ->
                 // one of Zenith's messages pulled to the right starts an answer to him (the owner's chats only)

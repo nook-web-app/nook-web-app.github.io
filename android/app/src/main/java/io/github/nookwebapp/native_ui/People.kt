@@ -141,11 +141,11 @@ fun RCard(id: String, hint: String?, big: Boolean = false) {
         else try { d = app.on.loadRPost(id, hint); state = if (d == null) "gone" else "ok" } catch (e: Exception) { state = "fail" }
         if (d != null) state = "ok"
     }
-    CardBox(big, onClick = if (big) null else ({ scope.launch { try { app.on.openSharedPost(id) } catch (e: Exception) { app.say("Could not open that post") } } })) {
+    CardBox(big, onClick = if (big) null else ({ scope.launch { try { app.on.openSharedPost(id) } catch (e: Exception) { app.say("Couldn't open that post") } } })) {
         val x = d
         when {
             state == "load" -> T("Loading post", color = c.muted)
-            state == "fail" -> T("Could not load this post", color = c.muted)
+            state == "fail" -> T("Couldn't load this post", color = c.muted)
             x == null -> T("This post is not available", color = c.muted)
             else -> {
                 Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

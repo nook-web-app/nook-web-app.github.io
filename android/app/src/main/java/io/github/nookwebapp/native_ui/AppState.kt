@@ -263,7 +263,7 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
         if (call != null && ringing == null) { openCall(); return }
         val c = ctx ?: return
         if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            askMic { ok -> if (ok) startCall(reason) else say("Allow the mic to call Zenith") }
+            askMic { ok -> if (ok) startCall(reason) else say("Zenith needs your mic to call") }
             return
         }
         if (ringing != null) ringing.answer()

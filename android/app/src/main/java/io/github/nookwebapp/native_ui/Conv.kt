@@ -330,7 +330,7 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                 // every link is read at the same time; the cards come in the order the links were pasted (the command shows on the first card only)
                                 // (at most 4 at a time, so a long list is not refused by the sites for asking too much at once)
                                 val gate = kotlinx.coroutines.sync.Semaphore(4)
-                                suspend fun ask(link: String) = MediaGrab.resolveAll(link, if (audio || MediaGrab.site(link) == "youtube") qtext else "").also { if (it.isEmpty()) throw MediaGrab.Fail("Nothing to save in that link") }
+                                suspend fun ask(link: String) = MediaGrab.resolveAll(link, if (audio || MediaGrab.site(link) == "youtube") qtext else "").also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
                                 val done = links.map { link -> async { gate.acquire(); try { runCatching { ask(link) } } finally { gate.release() } } }.awaitAll().toMutableList()
                                 // a link that failed is often only a busy site: it is asked again, one at a time, after a pause
                                 for (round in 1..2) {
@@ -360,7 +360,7 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                 val left = links.filterIndexed { i, _ -> done[i].isFailure }
                                 if (k == 0) setText(typed) else if (left.isNotEmpty()) setText(cmdText.substringBefore("http").trimEnd() + " " + left.joinToString(" "))
                                 // a short note: when some cards came, only how many links failed (they are back in the box); else why the one link failed
-                                failed?.let { e -> app.say(if (k > 0) (if (failN > 1) "$failN failed. Tap send to retry" else "1 failed. Tap send to retry") else if (e is MediaGrab.Fail) e.message ?: "Could not get it" else "Could not get it. Try again") }
+                                failed?.let { e -> app.say(if (k > 0) (if (failN > 1) "$failN didn't work, tap send to retry" else "1 didn't work, tap send to retry") else if (e is MediaGrab.Fail) e.message ?: "Couldn't get it" else "Couldn't get it, try again") }
                             }
                         }
                     }

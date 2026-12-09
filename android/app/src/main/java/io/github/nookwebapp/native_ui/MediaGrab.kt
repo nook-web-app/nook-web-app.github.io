@@ -370,7 +370,7 @@ object MediaGrab {
                 out.add(Info("x", title, "@$handle", v.optString("thumbnail_url").takeIf { it.startsWith("https://") }, v.optDouble("duration", 0.0).toInt(), if (gif) "gif" else "video") to Src(u, "video/mp4", "mp4"))
             }
         }
-        if (out.isEmpty()) throw Fail("Nothing to save in that post")
+        if (out.isEmpty()) throw Fail("That post has nothing to save")
         return out
     }
 
@@ -399,7 +399,7 @@ object MediaGrab {
             val ms = it.optJSONObject("video_info")?.optLong("duration_millis") ?: 0L
             out.add(Info("x", title, "@$handle", pic, (ms / 1000).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
         }
-        if (out.isEmpty()) throw Fail("Nothing to save in that post")
+        if (out.isEmpty()) throw Fail("That post has nothing to save")
         return out
     }
 
@@ -426,7 +426,7 @@ object MediaGrab {
     // X has no sizes: the file with the most data is taken (the full size of the video, 4K at 30 where the post has it)
     private fun xResolve(user: String, id: String): List<Pair<Info, Src>> {
         // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
-        fun real(e: Throwable?) = e is Fail && e.message?.contains("Nothing to save") == true
+        fun real(e: Throwable?) = e is Fail && e.message?.contains("nothing to save") == true
         // 1. the open data service (its files go up to the full size of the video, 18+ posts too); a busy answer is asked again once
         var a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) }
         if (a.isFailure && !real(a.exceptionOrNull())) { Thread.sleep(900); a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) } }
@@ -439,7 +439,7 @@ object MediaGrab {
         b.getOrNull()?.let { return it }
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
         val tomb = b.exceptionOrNull()?.message?.contains("X does not show") == true
-        throw Fail(if (tomb) "Could not read that post" else "X is busy. Try again soon")
+        throw Fail(if (tomb) "Couldn't open that post" else "X is busy, try again soon")
     }
 
     // the answer of the second open service: media_extended[] { type (image, video, gif), url, thumbnail_url, duration_millis }
@@ -464,7 +464,7 @@ object MediaGrab {
                 }
             }
         }
-        if (out.isEmpty()) throw Fail("Nothing to save in that post")
+        if (out.isEmpty()) throw Fail("That post has nothing to save")
         return out
     }
 
@@ -479,7 +479,7 @@ object MediaGrab {
             return Info("youtube", g.title.ifEmpty { "YouTube video" }, g.author, g.thumb ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg", g.dur, "video", size) to src
         }
         val e = first.exceptionOrNull()
-        throw Fail("Could not get that video")
+        throw Fail("Couldn't get that video")
     }
 
     // ---- Instagram: the open mirrors of Instagram embeds (they read the post with their own sign in and hand out the files) ----
@@ -503,7 +503,7 @@ object MediaGrab {
         fun full(u: String) = if (u.startsWith("/") && !u.startsWith("//") && base.isNotEmpty()) "https://$base$u" else u
         val v = video?.let(::unent)?.let(::full)?.takeIf { it.startsWith("https://") }
         val p = pic?.let(::unent)?.let(::full)?.takeIf { it.startsWith("https://") }
-        if (v == null && p == null) throw Fail("That post may be private")
+        if (v == null && p == null) throw Fail("That post might be private")
         return if (v != null) Info("instagram", author.ifEmpty { "Instagram" }, author, p, 0, "video") to Src(v, "video/mp4", "mp4")
         else Info("instagram", author.ifEmpty { "Instagram" }, author, p, 0, "image") to Src(p!!, "image/jpeg", "jpg")
     }
@@ -574,7 +574,7 @@ object MediaGrab {
             } catch (e: Exception) { why = (e as? Fail)?.message ?: e.javaClass.simpleName }
         }
         // only a "not found" or "forbidden" answer says the post may be private; a busy mirror is just a failed try
-        throw Fail(if (Regex("40[34]").containsMatchIn(why)) "That post may be private" else "Instagram is busy. Try again soon")
+        throw Fail(if (Regex("40[34]").containsMatchIn(why)) "That post might be private" else "Instagram is busy, try again soon")
     }
 
     // TikTok's file servers are blocked in some countries (Oman, for one): they are tried once (a quarter of a megabyte within
@@ -630,7 +630,7 @@ object MediaGrab {
                 return listOf(Info("tiktok", title, author, cover, d.optInt("duration"), "video") to ttSrc(file, "video/mp4", "mp4", size))
             } catch (e: Fail) { throw e } catch (e: Exception) { why = e.javaClass.simpleName; Thread.sleep(800L * (attempt + 1)) }
         }
-        throw Fail("Could not read that TikTok")
+        throw Fail("Couldn't open that TikTok")
     }
 
     // ---- any other link: a file itself is taken as it is; a page is read for its video and picture addresses ----
@@ -685,7 +685,7 @@ object MediaGrab {
                 out.add(Info("web", title, author, f, 0, "image") to Src(f, "image/$ext", ext, ref))
             }
         }
-        if (out.isEmpty()) throw Fail("No media on that page")
+        if (out.isEmpty()) throw Fail("No video or photo on that page")
         return out
     }
 
@@ -908,7 +908,7 @@ object MediaGrab {
         // only the file to save is worked out (no picture is made for the others)
         val folder = folder.ifEmpty { defaultFolder(ctx, q == "audio") }
         val all = rawItems(url, q)
-        val pick = all.getOrNull(index.coerceIn(0, all.size - 1)) ?: throw Fail("Nothing to save in that post")
+        val pick = all.getOrNull(index.coerceIn(0, all.size - 1)) ?: throw Fail("That post has nothing to save")
         val item = Item(Info(pick.first.site, pick.first.title, pick.first.author, pick.first.thumb, pick.first.dur, pick.first.kind, sizeFor(pick.first, pick.second)), pick.second)
         val info = item.info; val first = item.src
         val root = File(ctx.cacheDir, "media").apply { mkdirs() }
@@ -961,8 +961,8 @@ object MediaGrab {
                         put(MediaStore.MediaColumns.RELATIVE_PATH, place.second); put(MediaStore.MediaColumns.IS_PENDING, 1)
                         put(MediaStore.Audio.Media.TITLE, info.title); if (info.author.isNotEmpty()) put(MediaStore.Audio.Media.ARTIST, info.author.removePrefix("@"))
                     }
-                    val uri = resolver.insert(place.first, cv) ?: throw Fail("Could not create the file")
-                    try { (resolver.openOutputStream(uri) ?: throw Fail("Could not create the file")).use { o -> copyOut(out, o, onProgress) } }
+                    val uri = resolver.insert(place.first, cv) ?: throw Fail("Couldn't create the file")
+                    try { (resolver.openOutputStream(uri) ?: throw Fail("Couldn't create the file")).use { o -> copyOut(out, o, onProgress) } }
                     catch (e: Exception) { runCatching { resolver.delete(uri, null, null) }; throw e }
                     resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
                     result = uri
@@ -1035,8 +1035,8 @@ object MediaGrab {
                     put(MediaStore.MediaColumns.RELATIVE_PATH, place.second)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                val uri = resolver.insert(place.first, cv) ?: throw Fail("Could not create the file")
-                try { (resolver.openOutputStream(uri) ?: throw Fail("Could not create the file")).use { o -> copyOut(file, o, onProgress) } }
+                val uri = resolver.insert(place.first, cv) ?: throw Fail("Couldn't create the file")
+                try { (resolver.openOutputStream(uri) ?: throw Fail("Couldn't create the file")).use { o -> copyOut(file, o, onProgress) } }
                 catch (e: Exception) { runCatching { resolver.delete(uri, null, null) }; throw e }
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
                 result = uri

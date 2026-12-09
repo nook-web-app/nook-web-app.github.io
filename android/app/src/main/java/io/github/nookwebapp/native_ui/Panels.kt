@@ -254,7 +254,7 @@ fun CropPanel(app: AppState, p: Panel.Crop) {
                     val out = Gif.crop(b, (frame.left - left) / s * k, (frame.top - top) / s * k, frame.width / s * k, frame.height / s * k, p.w, p.h, p.round) ?: return@withContext null
                     File(d, uid() + ".gif").apply { writeBytes(out) }.absolutePath
                 }
-                if (path == null) { app.say(if (File(p.src).length() > Gif.MAX) "GIF too big to crop (12 MB max)" else "Could not crop that GIF"); return@launch }
+                if (path == null) { app.say(if (File(p.src).length() > Gif.MAX) "That GIF is too big to crop" else "Couldn't crop that GIF"); return@launch }
                 app.closePanel(p); p.done(path)
                 return@launch
             }

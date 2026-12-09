@@ -108,11 +108,11 @@ object Passkey {
         val opts = JSONObject().put("challenge", challenge()).put("rpId", RP_ID).put("timeout", 60000).put("userVerification", "required").put("allowCredentials", JSONArray())
         return try {
             val r = CredentialManager.create(a).getCredential(a, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(opts.toString()))))
-            val c = r.credential as? PublicKeyCredential ?: return Got.No("Could not use the fingerprint here")
+            val c = r.credential as? PublicKeyCredential ?: return Got.No("Couldn't use the fingerprint here")
             Got.Ok(JSONObject(c.authenticationResponseJson))
         } catch (e: GetCredentialCancellationException) { Got.No("") }
         catch (e: NoCredentialException) { Got.No("No fingerprint key is saved on this phone. Sign in with your password and add it in Settings") }
-        catch (e: Exception) { Got.No("Could not use the fingerprint here") }
+        catch (e: Exception) { Got.No("Couldn't use the fingerprint here") }
     }
 
     // passkeyAdd() on the phone's side: the registration options from reg-start go to the phone, its answer comes back
@@ -120,23 +120,23 @@ object Passkey {
         if (!ok()) return Got.No("This phone cannot do that")
         return try {
             val r = CredentialManager.create(a).createCredential(a, CreatePublicKeyCredentialRequest(options.toString()))
-            val c = r as? CreatePublicKeyCredentialResponse ?: return Got.No("Could not set it up on this phone")
+            val c = r as? CreatePublicKeyCredentialResponse ?: return Got.No("Couldn't set it up on this phone")
             Got.Ok(JSONObject(c.registrationResponseJson))
         } catch (e: CreateCredentialCancellationException) { Got.No("") }
         catch (e: CreatePublicKeyCredentialDomException) {
-            Got.No(if (e.domError is androidx.credentials.exceptions.domerrors.InvalidStateError) "This phone already has a key saved" else "Could not set it up on this phone")
+            Got.No(if (e.domError is androidx.credentials.exceptions.domerrors.InvalidStateError) "This phone already has a key saved" else "Couldn't set it up on this phone")
         }
-        catch (e: Exception) { Got.No("Could not set it up on this phone") }
+        catch (e: Exception) { Got.No("Couldn't set it up on this phone") }
     }
 }
 
 // pkMsg(): what a refused fingerprint sign in tells the person
 fun pkMsg(e: String, d: String = "") = when {
-    (e == "server" || e == "failed") && d.isNotEmpty() -> "Could not sign in ($d)"
+    (e == "server" || e == "failed") && d.isNotEmpty() -> "Couldn't sign in ($d)"
     e == "banned" -> "That account is banned"
     e == "busy" -> "Too many tries. Wait a minute"
     e == "unknown_key" -> "This phone's key is not saved on any account. Sign in with your password and set it up again"
-    else -> "Could not sign in with that. Try again"
+    else -> "Couldn't sign in with that, try again"
 }
 
 private var pkWarmAt = 0L
@@ -150,13 +150,13 @@ fun Online.passkeyWarm() {
 // the fingerprint is asked for and the server checks it: a session (access, refresh), or what went wrong
 // ("" when the person cancelled; "banned" when the account is banned)
 suspend fun Online.passkeySession(): Pair<Pair<String, String>?, String> {
-    val a = app.activity?.get() ?: return null to "Could not use the fingerprint here"
+    val a = app.activity?.get() ?: return null to "Couldn't use the fingerprint here"
     val got = Passkey.askGoogle(app) ?: Passkey.ask(a)
     if (got is Passkey.Got.No) return null to got.msg
     val resp = (got as Passkey.Got.Ok).json
     val f = Sb.fn("passkey", JSONObject().put("action", "auth-finish").put("response", resp))
     val ss = f.body.optJSONObject("session")
-    if (!f.ok || ss == null) return null to if (f.body.optString("error") == "banned") "banned" else if (f.status == 0) "Could not reach Nook. Check your connection" else pkMsg(f.body.optString("error"), f.body.optString("detail"))
+    if (!f.ok || ss == null) return null to if (f.body.optString("error") == "banned") "banned" else if (f.status == 0) "Couldn't reach Nook. Check your connection" else pkMsg(f.body.optString("error"), f.body.optString("detail"))
     return (ss.optString("access_token") to ss.optString("refresh_token")) to ""
 }
 
@@ -164,7 +164,7 @@ suspend fun Online.passkeySession(): Pair<Pair<String, String>?, String> {
 suspend fun Online.signInPasskey(): String? {
     val (ss, err) = passkeySession()
     if (ss == null) { if (err == "banned") { showBanned(null); return null }; return err }
-    Sb.takeSession(ss.first, ss.second) ?: return "Could not sign in. Try again"
+    Sb.takeSession(ss.first, ss.second) ?: return "Couldn't sign in, try again"
     me = Sb.user
     app.banEmail = ""
     // an account that was deactivated or deleted less than 30 days ago comes back, like with a password
@@ -184,10 +184,10 @@ suspend fun Online.addAccountPasskey(): String? {
     val cur = Sb.user ?: return "Sign in first"
     val (ss, err) = passkeySession()
     if (ss == null) return if (err == "banned") "That account is banned" else err
-    val id = jwtSub(ss.first) ?: return "Could not sign in. Try again"
+    val id = jwtSub(ss.first) ?: return "Couldn't sign in, try again"
     if (id == cur.id) return "That is the account you are in"
     val info = infoForSession(ss.first, id)
-    if (info == null || info.optString("username").isEmpty()) return "Could not load that account. Try again"
+    if (info == null || info.optString("username").isEmpty()) return "Couldn't load that account, try again"
     val l = acctList().filter { it.id != id }.toMutableList()
     l.add(SavedAcct(id, ss.second, info.optString("username"), info.optString("display_name").ifEmpty { info.optString("username") }, info.optStr("avatar")?.takeIf { it.length < 400_000 }, false))
     putList(l)
@@ -217,12 +217,12 @@ suspend fun Online.passkeyAdd(): Boolean {
     val a = app.activity?.get() ?: return false
     // a new key opens the account without the password, so the second step comes first
     val r = withCode("passkey", JSONObject().put("action", "reg-start")) ?: return false
-    if (!r.ok) { app.say(if (r.body.optString("error") == "too_many") "5 keys max. Remove one first" else "Could not start. Try again"); return false }
+    if (!r.ok) { app.say(if (r.body.optString("error") == "too_many") "You have 5 keys, remove one first" else "Couldn't start, try again"); return false }
     val got = Passkey.createGoogle(app, r.body) ?: Passkey.create(a, r.body)
     if (got is Passkey.Got.No) { if (got.msg.isNotEmpty()) app.say(got.msg); return false }
     val resp = (got as Passkey.Got.Ok).json
     val f = Sb.fn("passkey", JSONObject().put("action", "reg-finish").put("response", resp).put("name", Passkey.name()))
-    if (!f.ok) { app.say(if (f.body.optString("error") == "already") "That key is already saved" else "Could not save the key. Try again"); return false }
+    if (!f.ok) { app.say(if (f.body.optString("error") == "already") "That key is already saved" else "Couldn't save the key, try again"); return false }
     return true
 }
 

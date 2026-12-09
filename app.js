@@ -99,26 +99,26 @@ async function takeHashLogin() {
   // the link of an email change was opened: the change is done (the login server finished it before coming here)
   if (p.get("type") === "email_change") {
     try { localStorage.removeItem("nook-pending-email"); } catch (e) {}
-    setTimeout(() => { try { toast("Email changed. Use it to sign in"); } catch (e) {} }, 1500);
+    setTimeout(() => { try { toast("Email changed, use it to sign in"); } catch (e) {} }, 1500);
     return;
   }
   // the link of a "Confirm your email" email sent before /confirmed/ existed: the login in it is not used, the person signs in
-  if (p.get("type") === "signup") { setTimeout(() => { try { toast("Email confirmed. Sign in now"); } catch (e) {} }, 1200); return; }
+  if (p.get("type") === "signup") { setTimeout(() => { try { toast("Email confirmed, you can sign in"); } catch (e) {} }, 1200); return; }
   if (p.get("type") !== "recovery" || !p.get("access_token") || !p.get("refresh_token")) return;
   // fail closed: the link has to carry the nonce made when the reset was asked for on this phone
   if (!mine || !rn || rn.length !== mine.length || (() => { let d = 0; for (let i = 0; i < rn.length; i++) d |= rn.charCodeAt(i) ^ mine.charCodeAt(i); return d !== 0; })()) {
-    setTimeout(() => { try { toast("Open that link on the other device"); } catch (e) {} }, 800);
+    setTimeout(() => { try { toast("Open the link on the other device"); } catch (e) {} }, 800);
     return;
   }
-  if (!sb) { setTimeout(() => { try { toast("Could not check the link"); } catch (e) {} }, 1500); return; }
+  if (!sb) { setTimeout(() => { try { toast("Couldn't check the link, try again"); } catch (e) {} }, 1500); return; }
   // the token must at least be a live one issued by this project for a signed in user; the server checks the rest
   let claims = null;
   try { claims = JSON.parse(decodeURIComponent(escape(atob(p.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))))); } catch (e) {}
-  if (!claims || claims.iss !== SB_URL + "/auth/v1" || claims.role !== "authenticated" || !claims.sub || !(claims.exp * 1000 > Date.now() - 300000)) { setTimeout(() => { try { toast("That link expired. Get a new one"); } catch (e) {} }, 1500); return; }
+  if (!claims || claims.iss !== SB_URL + "/auth/v1" || claims.role !== "authenticated" || !claims.sub || !(claims.exp * 1000 > Date.now() - 300000)) { setTimeout(() => { try { toast("That link has expired"); } catch (e) {} }, 1500); return; }
   const { error } = await sb.auth.setSession({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token") });
   // the reset is remembered until a new password is saved, so closing the page half way opens the new password screen again (not a plain sign in)
   if (!error) { RECOVERY = true; try { localStorage.removeItem("nook-reset-asked"); localStorage.removeItem("nook-reset-nonce"); localStorage.setItem("nook-reset-open", String(Date.now())); } catch (e) {} }
-  else setTimeout(() => { try { toast("Could not check the link"); } catch (e) {} }, 1500);
+  else setTimeout(() => { try { toast("Couldn't check the link, try again"); } catch (e) {} }, 1500);
 }
 let sbUser = null;
 // the owner is told by the account, not only the email: the server keeps it by id too, so changing the email keeps the rights
@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.58";
+const APP_VERSION = "3.49.59";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1144,7 +1144,7 @@ function copy(text) {
     document.body.append(t);
     t.readOnly = true;
     t.select();
-    try { if (!document.execCommand("copy")) throw new Error("copy"); done(); } catch (e) { toast("Could not copy"); }
+    try { if (!document.execCommand("copy")) throw new Error("copy"); done(); } catch (e) { toast("Couldn't copy"); }
     t.remove();
   };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fb);
@@ -1629,7 +1629,7 @@ async function sharePic(p) {
     return true;
   } catch (e) {
     if (e && e.name === "AbortError") return false;
-    toast("Could not make picture");
+    toast("Couldn't make picture");
     return false;
   }
 }
@@ -1669,7 +1669,7 @@ async function sendLinkTo(t, link) {
     await sendDm(t.id, link, [], []);
     toast("Sent to " + t.name);
   }
-  catch (e) { toast("Could not send"); }
+  catch (e) { toast("Couldn't send"); }
 }
 function chooseTarget(targets, send) {
   sheet([...targets.map(t => ({ icon: t.kind === "note" ? "edit" : null, av: t.kind === "note" ? null : { name: t.name, avatar: t.avatar }, label: t.kind === "note" ? t.name + " (notes)" : t.name, fn: () => send(t) })), { label: "Cancel", cancel: true }], "Send to");
@@ -1685,7 +1685,7 @@ async function sendPicTo(t, blob, isPost) {
     return;
   }
   try { await sendDm(t.id, "", [src], [Object.assign(await srcDims(src), isPost ? { post: true } : {})]); toast("Sent to " + t.name); }
-  catch (e) { toast("Could not send"); }
+  catch (e) { toast("Couldn't send"); }
 }
 // a share of a post that lives on the server is counted once per person
 function countShare(p) {
@@ -1697,12 +1697,12 @@ function countShare(p) {
 }
 async function sharePost(p) {
   const targets = await messageTargets().catch(() => []);
-  const pic = async () => { toast("Making picture..."); try { return await postPic(p); } catch (e) { toast("Could not make picture"); return null; } };
+  const pic = async () => { toast("Making picture..."); try { return await postPic(p); } catch (e) { toast("Couldn't make picture"); return null; } };
   sheet([
     { icon: "edit", label: "Post", fn: async () => { const b = await pic(); if (b) openCompose({ files: [new File([b], "nook-post.png", { type: "image/png" })] }); } },
     ...(targets.length ? [{ icon: "chat", label: "Message", fn: () => chooseTarget(targets, async t => {
-      if (p.ai && t.kind === "user") { try { const pu = await zenPfpUrl(); await sendDm(t.id, ZPOST + JSON.stringify({ x: p.text, t: p.t, ...(pu ? { a: pu } : {}) }), [], []); toast("Sent to " + t.name); } catch (e) { toast("Could not send"); } return; }
-      if (p.remote && t.kind === "user") { try { await sendDm(t.id, RPOST + JSON.stringify({ id: p.remote, u: p.ra ? p.ra.id : sbUser.id }), [], []); countShare(p); toast("Sent to " + t.name); } catch (e) { toast("Could not send. Try again"); } return; }
+      if (p.ai && t.kind === "user") { try { const pu = await zenPfpUrl(); await sendDm(t.id, ZPOST + JSON.stringify({ x: p.text, t: p.t, ...(pu ? { a: pu } : {}) }), [], []); toast("Sent to " + t.name); } catch (e) { toast("Couldn't send"); } return; }
+      if (p.remote && t.kind === "user") { try { await sendDm(t.id, RPOST + JSON.stringify({ id: p.remote, u: p.ra ? p.ra.id : sbUser.id }), [], []); countShare(p); toast("Sent to " + t.name); } catch (e) { toast("Couldn't send, try again"); } return; }
       if (t.kind === "note") {
         // a post goes into notes as the post itself, the way it goes to a person, not as a picture of it
         const chat = S.chats.find(x => x.id === t.id);
@@ -1714,7 +1714,7 @@ async function sharePost(p) {
         chat.msgs.push(m); persist(); toast("Saved in " + t.name);
         return;
       }
-      const b = await pic(); if (b) sendPicTo(t, b, true).catch(() => toast("Could not send"));
+      const b = await pic(); if (b) sendPicTo(t, b, true).catch(() => toast("Couldn't send"));
     }) }] : []),
     { icon: "share", label: "Another app", fn: () => { sharePic(p).then(ok => { if (ok) countShare(p); }, () => {}); } },
     { label: "Cancel", cancel: true }], "Share post");
@@ -1822,7 +1822,7 @@ function reportPost(p) {
 const zenithOfOwner = p => !!(p.ra && p.remote && isOwner() && S.zen && S.zen.id && p.ra.id === S.zen.id);
 async function deleteZenithPost(p) {
   const { data, error } = await sb.rpc("nook_owner_delete_zenith_post", { p_id: p.remote });
-  if (error || data !== true) { toast("Could not delete the post"); return; }
+  if (error || data !== true) { toast("Couldn't delete the post"); return; }
   const gone = new Set([p.id, ...flat(p.id, 0, []).map(x => x.p.id)]);
   S.posts = S.posts.filter(x => !gone.has(x.id));
   S.lists.forEach(l => { l.ids = l.ids.filter(i => !gone.has(i)); });
@@ -1846,9 +1846,9 @@ function postSheet(p) {
 }
 // an archived post is only seen by me (Settings, Archived posts); it leaves the feeds and the profile until it is brought back
 async function archivePost(p) {
-  if (!sbUser || !p.remote) { toast("Wait for the post to upload"); return; }
+  if (!sbUser || !p.remote) { toast("Hang on, the post is still uploading"); return; }
   const { error } = await sb.from("posts").update({ archived_at: new Date().toISOString() }).eq("id", p.remote);
-  if (error) { toast("Could not archive the post"); return; }
+  if (error) { toast("Couldn't archive the post"); return; }
   if (p.pinned) sb.from("accounts").update({ pinned_post_id: null }).eq("id", sbUser.id).then(() => {});
   while (stack.length > 1 && stack[stack.length - 1].r === "thread" && stack[stack.length - 1].id === p.id) { stack.pop(); scrolls.pop(); }
   dropLocalPosts([p.remote]);
@@ -1870,14 +1870,14 @@ function archivedV() {
       const gone = () => { wrap.remove(); if (!list.children.length) none(); };
       const unarchive = async () => {
         const { error: err } = await sb.from("posts").update({ archived_at: null }).eq("id", r.id);
-        if (err) { toast("Could not bring it back"); return; }
+        if (err) { toast("Couldn't bring it back"); return; }
         gone();
         toast("Back on your profile");
         loadFeed().catch(() => {});
       };
       const del = async () => {
         const { error: err } = await sb.from("posts").delete().eq("id", r.id);
-        if (err) { toast("Could not delete the post"); return; }
+        if (err) { toast("Couldn't delete the post"); return; }
         gone();
         toast("Post deleted");
       };
@@ -1895,10 +1895,10 @@ function archivedV() {
   }).catch(() => failBox(list, "Could not load archived posts.", () => render()));
 }
 async function togglePin(p) {
-  if (!sbUser || !p.remote) { toast("Wait for the post to upload"); return; }
+  if (!sbUser || !p.remote) { toast("Hang on, the post is still uploading"); return; }
   const was = !!p.pinned;
   const { error } = await sb.from("accounts").update({ pinned_post_id: was ? null : p.remote }).eq("id", sbUser.id);
-  if (error) { toast("Could not " + (was ? "unpin" : "pin") + " the post"); return; }
+  if (error) { toast("Couldn't " + (was ? "unpin" : "pin") + " the post"); return; }
   S.posts.forEach(x => { x.pinned = false; });
   p.pinned = !was;
   persist();
@@ -1962,7 +1962,7 @@ async function deleteRemote(items) {
   if (uniq.length) sb.storage.from("media").remove(uniq).then(() => {}, () => {});
 }
 function serverDelete(items) {
-  deleteRemote(items).catch(e => toast("Delete will finish when online"));
+  deleteRemote(items).catch(e => toast("It'll delete when you're online"));
 }
 // true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
 async function syncEdit(ed, text, origin, now) {
@@ -1971,12 +1971,12 @@ async function syncEdit(ed, text, origin, now) {
   const added = now.filter(src => !origin.includes(src));
   let up = [];
   try { up = added.length ? await uploadMedia(added) : []; } catch (e) { up = null; }
-  if (!up) { toast("Upload failed, edit not saved"); return false; }
+  if (!up) { toast("Photo didn't upload, edit not saved"); return false; }
   const all = kept.concat(up);
   const { error } = await sb.from("posts").update({ body: text, media_url: all.length ? JSON.stringify(all) : null }).eq("id", ed.remote);
   if (error) {
     if (up.length) sb.storage.from("media").remove(up.map(u => storagePath(u, "media")).filter(Boolean)).then(() => {}, () => {});
-    toast(/rate_limited/.test(error.message || "") ? "Wait a few seconds to edit again" : "Edit not saved. Try again");
+    toast(/rate_limited/.test(error.message || "") ? "Wait a few seconds to edit again" : "Couldn't save the edit, try again");
     return false;
   }
   const dropped = (ed.media || []).filter(u => !all.includes(u)).map(u => storagePath(u, "media")).filter(Boolean);
@@ -2203,7 +2203,7 @@ function convV(c) {
     if (m.ai) swipeReply(row, () => fillReply("@zenith "));
     const url = firstUrl(m.text);
     if (m.imgs && m.imgs.length) row.append(imgGrid(m.imgs, when(m)));
-    if (m.rpost) { const rc = rCard(m.rpost.id, false, m.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(m.rpost.id).catch(() => toast("Could not open that post")); }); row.append(rc); }
+    if (m.rpost) { const rc = rCard(m.rpost.id, false, m.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(m.rpost.id).catch(() => toast("Couldn't open that post")); }); row.append(rc); }
     if (m.zpost) { const zc = zCard(m.zpost); zc.addEventListener("click", e => { e.stopPropagation(); viewZPost(m.zpost); }); row.append(zc); }
     if (url) row.append(linkCard(url, true));
     if (m.text) row.append(h("div", { class: "bub" }, rich(m.text)));
@@ -2436,7 +2436,7 @@ async function downloadBackup() {
   backupBusy = true;
   backupSkipped = 0;
   try { await downloadBackupNow(); }
-  catch (e) { toast("Backup failed. Try again"); }
+  catch (e) { toast("Backup didn't work, try again"); }
   finally { backupBusy = false; }
 }
 async function downloadBackupNow() {
@@ -2578,7 +2578,7 @@ async function restoreBackup(file) {
     }
     persist(); render();
     toast("Restored " + n + " items");
-  } catch (e) { try { S = JSON.parse(before); } catch (x) {} toast("Could not read that file"); }
+  } catch (e) { try { S = JSON.parse(before); } catch (x) {} toast("Couldn't read that file"); }
 }
 const fmtSize = b => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB");
 function mediaBytes() {
@@ -3089,7 +3089,7 @@ function zenEdit() {
       try {
         const out = isGif(f) ? await cropGif(f, opts) : await openCropper(f, opts);
         if (out) { set(out); paint(); drawSeg(); }
-      } catch (e) { toast("Could not use that picture"); }
+      } catch (e) { toast("Couldn't use that picture"); }
     });
     const lab = h("label", { class: "pick", title: label }, ic("camera", size), inp);
     lab.addEventListener("click", e => {
@@ -3178,7 +3178,7 @@ function settingsV() {
     if (hasLogin) items.push({ icon: "close", label: "Stop saving", danger: true, fn: () => confirmSheet("Stop saving your message key? Signing in on a new phone will not open your messages by itself anymore.", "Stop saving", async () => {
       const a = await sb.from("key_backups").delete().eq("user_id", sbUser.id).eq("mode", "login");
       const b = await sb.from("key_backups").upsert({ user_id: sbUser.id, mode: "off", salt: "x", iv: "x", ct: "x", iters: 100000, pub: null }, { onConflict: "user_id,mode" });
-      toast(a.error || b.error ? "Could not do that" : "Stopped saving with password");
+      toast(a.error || b.error ? "Could not do that" : "No longer saved with your password");
       render();
     }) });
     else items.push({ icon: "check", label: "Start saving", fn: () => loginBackupModal() });
@@ -3569,7 +3569,7 @@ async function cropGif(f, o) {
   if (!r) return null;
   const k = Math.min(1, (o.round ? 256 : 360) / Math.max(o.w, o.h));
   const W = Math.max(2, Math.round(o.w * k)), H = Math.max(2, Math.round(o.h * k));
-  if (f.size > 12582912) { toast("GIF too big to crop (12 MB max)"); return null; }
+  if (f.size > 12582912) { toast("That GIF is too big to crop"); return null; }
   toast("Cropping your GIF...");
   let dec = null;
   try {
@@ -3607,7 +3607,7 @@ async function cropGif(f, o) {
     dec.close();
     if (!fr.length) throw new Error("no frames");
     return await readDataURL(await gifEncode(fr, W, H, 12));
-  } catch (e) { try { if (dec) dec.close(); } catch (e2) {} toast("Could not crop that GIF"); return null; }
+  } catch (e) { try { if (dec) dec.close(); } catch (e2) {} toast("Couldn't crop that GIF"); return null; }
 }
 async function addMedia(files, arr, jobs, max, redraw) {
   let bad = 0, why = "";
@@ -3621,7 +3621,7 @@ async function addMedia(files, arr, jobs, max, redraw) {
     jobs.splice(jobs.indexOf(job), 1);
     redraw();
   }
-  if (bad) toast(bad === 1 ? (/video/i.test(why) ? "Videos are not supported" : "Can't read that photo") : "Could not add " + bad + " files");
+  if (bad) toast(bad === 1 ? (/video/i.test(why) ? "Videos are not supported" : "Couldn't read that photo") : "Could not add " + bad + " files");
 }
 
 const byT = (x, y) => y.t - x.t;
@@ -4044,7 +4044,7 @@ async function toggleRemoteLikeNow(p, big) {
     // a lost answer can hide that the server did take the tap: the real state is read back
     const { data: truth, error: te } = await sb.from("likes").select("post_id").eq("user_id", sbUser.id).eq("post_id", p.remote).maybeSingle();
     if (!te && !!truth !== p.liked) { p.liked = !!truth; p.lc = Math.max(0, (p.lc || 0) + (p.liked ? 1 : -1)); }
-    noteTap(p, "l"); persist(); refresh(p, big); toast("Could not update like");
+    noteTap(p, "l"); persist(); refresh(p, big); toast("Couldn't update like");
   }
 }
 async function toggleRemoteRepost(p, big) {
@@ -4059,7 +4059,7 @@ async function toggleRemoteRepostNow(p, big) {
   const { error } = on
     ? await sb.from("reposts").insert({ user_id: sbUser.id, post_id: p.remote })
     : await sb.from("reposts").delete().eq("user_id", sbUser.id).eq("post_id", p.remote);
-  if (error && !(on && error.code === "23505")) { p.reposted = !on; p.rpc = Math.max(0, (p.rpc || 0) + (on ? -1 : 1)); noteTap(p, "r"); persist(); refresh(p, big); toast("Could not update repost"); }
+  if (error && !(on && error.code === "23505")) { p.reposted = !on; p.rpc = Math.max(0, (p.rpc || 0) + (on ? -1 : 1)); noteTap(p, "r"); persist(); refresh(p, big); toast("Couldn't update repost"); }
 }
 // posts fetched by id or by author become part of the phone's posts the same way the feed makes them
 async function mapRemotePosts(rows) {
@@ -4279,13 +4279,13 @@ function userV(cur) {
     const { error } = on
       ? await sb.from("follows").insert({ follower_id: sbUser.id, followee_id: cur.id })
       : await sb.from("follows").delete().eq("follower_id", sbUser.id).eq("followee_id", cur.id);
-    if (error && !(on && error.code === "23505")) { st.following = !on; counts.followers += on ? -1 : 1; paintFollow(); paintStat(); saveState(); toast("Could not update follow"); }
+    if (error && !(on && error.code === "23505")) { st.following = !on; counts.followers += on ? -1 : 1; paintFollow(); paintStat(); saveState(); toast("Couldn't update follow"); }
   };
   const toggleBlock = async () => {
     if (!st) return;
     const on = !st.blocked;
     st.blocked = on; paintFollow(); saveState();
-    if (!(await setBlocked(cur.id, on))) { st.blocked = !on; paintFollow(); saveState(); toast("Could not update block"); return; }
+    if (!(await setBlocked(cur.id, on))) { st.blocked = !on; paintFollow(); saveState(); toast("Couldn't update block"); return; }
     st.following = false; st.followsMe = false;
     countsOf(cur.id, c => { counts = c; paintStat(); });
     paintFollow(); saveState(); paintStat();
@@ -4297,9 +4297,9 @@ function userV(cur) {
     const { error } = on
       ? await sb.from("mutes").insert({ muter_id: sbUser.id, muted_id: cur.id })
       : await sb.from("mutes").delete().eq("muter_id", sbUser.id).eq("muted_id", cur.id);
-    if (error && !(on && error.code === "23505")) { toast("Could not update mute"); return; }
+    if (error && !(on && error.code === "23505")) { toast("Couldn't update mute"); return; }
     st.muted = on; saveState();
-    toast(on ? "Muted. Their posts are hidden" : "Unmuted");
+    toast(on ? "Muted, you won't see their posts" : "Unmuted");
     loadFeed().catch(() => {});
   };
   moreBtn.onclick = () => {
@@ -4329,7 +4329,7 @@ function reportAccount(id) {
   const why = [["harassment", "Bullying or harassment"], ["hate", "Hate speech"], ["threats", "Threats or violence"], ["selfharm", "Self harm"], ["sexual", "Sexual content"], ["impersonation", "Pretending to be someone"], ["spam", "Spam or scam"], ["other", "Something else"]];
   sheet([...why.map(w => ({ label: w[1], fn: async () => {
     const { error } = await sb.from("user_reports").insert({ reporter_id: sbUser.id, reported_id: id, reason: w[0] });
-    if (error && error.code !== "23505") { toast("Could not send the report"); return; }
+    if (error && error.code !== "23505") { toast("Couldn't send the report"); return; }
     toast("Thanks, we will check it");
   } })), { label: "Cancel", cancel: true }], "Why are you reporting this account?");
 }
@@ -4430,7 +4430,7 @@ async function pushPostNow(np, par, hasImgs, quiet) {
     // photos already stored by an earlier try (lost reply) are used again, so a retry leaves no second copy behind
     urls = np.upUrls || await uploadMedia(np.imgs);
     if (urls) np.upUrls = urls;
-    if (!urls) { if (!quiet) toast("Photo will send when online"); return; }
+    if (!urls) { if (!quiet) toast("Photo will send when you're online"); return; }
     row.media_url = JSON.stringify(urls);
   }
   if (par) row.parent_id = par.remote;
@@ -4456,7 +4456,7 @@ async function pushPostNow(np, par, hasImgs, quiet) {
       if (!quiet) postLockedSheet();
       return;
     }
-    if (!quiet) toast("Post will send when online");
+    if (!quiet) toast("Post will send when you're online");
   }
 }
 const BANNED_WORDS = ["nigger", "nigga", "n1gga", "n1gger", "nigg4", "nigg3r", "n1gg4", "n1gg3r"];
@@ -4469,7 +4469,7 @@ function openCompose(o) {
   o = o || {};
   if (sbUser && lockLeft()) { postLockedSheet(); return; }
   const parent = o.parent ? byId(o.parent) : null;
-  if (parent && !parent.remote && !parent.ai && !parent.ra && !zenThread(parent)) { toast("Wait for the post to upload"); return; }
+  if (parent && !parent.remote && !parent.ai && !parent.ra && !zenThread(parent)) { toast("Hang on, the post is still uploading"); return; }
   const ed = o.edit ? byId(o.edit) : null;
   let imgs = ed ? ed.imgs.slice() : [];
   const jobs = [];
@@ -4554,7 +4554,7 @@ function openCompose(o) {
 
 async function openCropper(file, o) {
   let d;
-  try { d = await decode(file); } catch (e) { toast("Could not read that photo"); return null; }
+  try { d = await decode(file); } catch (e) { toast("Couldn't read that photo"); return null; }
   const k = Math.min(1, 2048 / Math.max(d.w, d.h));
   const iw = Math.max(1, Math.round(d.w * k));
   const ih = Math.max(1, Math.round(d.h * k));
@@ -4692,7 +4692,7 @@ function editProfile() {
       if (f) {
         let out = null;
         if (isVideo(f)) { toast("Videos are not supported"); }
-        else if (isGif(f)) { try { out = await cropGif(f, opts); } catch (e) { toast("Could not read that GIF"); } }
+        else if (isGif(f)) { try { out = await cropGif(f, opts); } catch (e) { toast("Couldn't read that GIF"); } }
         else out = await openCropper(f, opts);
         if (out) { set(out); paint(); }
       }
@@ -4742,9 +4742,9 @@ function editProfile() {
       const newHandle = handle.value.trim().toLowerCase();
       const handleChanged = newHandle !== pr.handle;
       if (handleChanged) {
-        if (lockDays) { toast("Handle locked for " + lockDays + (lockDays === 1 ? " more day" : " more days")); return; }
+        if (lockDays) { toast("You can change your handle in " + lockDays + (lockDays === 1 ? " day" : " days")); return; }
         if (!newHandle) { toast("Your handle can not be empty"); return; }
-        if (!/^[a-z0-9._]{1,15}$/.test(newHandle)) { toast("Handle: a-z, 0-9, . or _ (15 max)"); return; }
+        if (!/^[a-z0-9._]{1,15}$/.test(newHandle)) { toast("Use letters, numbers, . or _ (max 15)"); return; }
       }
       m.act.disabled = true;
       try {
@@ -4768,15 +4768,15 @@ function editProfile() {
           // a picture already saved on the server (same as the last saved one) is not sent again
           const avSrc = pr.avatar;
           if (avSrc === was.avatar && pr.avSynced === avSrc) { /* unchanged and already saved */ } else avatarValue(pr.avatar).then(async small => {
-            if (small === undefined) { toast("Could not upload profile photo"); return; }
+            if (small === undefined) { toast("Couldn't upload profile photo"); return; }
             const oldAv = await oldFileOf(uid0, "avatar");
-            if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("New photo not saved. Try again"); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
+            if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your photo, try again"); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
           });
           const src = pr.banner;
           if (src === was.banner && pr.bnSynced === src) { /* unchanged and already saved */ } else bannerUrl(src).then(async url => {
-            if (url === undefined) { toast("Could not upload banner"); return; }
+            if (url === undefined) { toast("Couldn't upload banner"); return; }
             const oldBn = await oldFileOf(uid0, "banner");
-            sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("New banner not saved. Try again"); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
+            sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your banner, try again"); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
             if (url && pr.banner === src && url !== src) { pr.banner = url; persist(); }
           });
         }
@@ -4853,7 +4853,7 @@ function changePassV() {
       await takeSession(pr);
       kr = await loginBackup(nw, { reseal: true });
     },
-    done: () => kr === "fail" ? "Password changed, key not saved" : "Password changed"
+    done: () => kr === "fail" ? "Password changed, key didn't save" : "Password changed"
   }]);
 }
 function changeEmailV() {
@@ -5257,7 +5257,7 @@ function recoverModal(prefill) {
         const r = await callFn("totp", { action: "reset", ident: id, code: code.value.replace(/\s+/g, ""), redirectTo: location.origin + location.pathname + (rn ? "?rn=" + rn : "") });
         if (!r.ok) { msg.textContent = "Could not send the link. Try again later."; return; }
         close();
-        toast("Reset link sent. Open it here");
+        toast("Reset link sent to your email");
       } catch (e) { msg.textContent = "Could not reach the server. Try again later."; }
       finally { m.act.disabled = false; }
     }
@@ -5287,7 +5287,7 @@ function recoverCodeModal(prefill) {
         const r = await callFn("totp", { action: "recover", ident: ident.value.trim(), code: c, password: pw.value });
         if (!r.ok) { msg.textContent = failText(r, "Could not reset the password"); return; }
         close();
-        toast("Password changed. Sign in now");
+        toast("Password changed, sign in again");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5317,7 +5317,7 @@ function secureModal() {
         await takeSession(pr);
         const kr = await loginBackup(nw, { reseal: true });
         close();
-        toast(kr === "fail" ? "Password changed, key not saved" : "Changed. Other devices signed out");
+        toast(kr === "fail" ? "Password changed, key didn't save" : "Done, other devices are signed out");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5349,7 +5349,7 @@ function newPasswordModal() {
         try { localStorage.removeItem("nook-reset-open"); } catch (e) {}
         const kr = await loginBackup(pw.value, { reseal: true });
         close();
-        toast(kr === "fail" ? "Password changed, key not saved" : "Password changed");
+        toast(kr === "fail" ? "Password changed, key didn't save" : "Password changed");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5573,8 +5573,8 @@ async function switchAccountNow(id) {
   try { localStorage.removeItem("nook-push-ep"); } catch (e) {}
   if (!(await enterAccount(target))) {
     pushSync().catch(() => {});
-    if (enterFail === "offline") { toast("No connection. Try again"); return; }
-    if (enterFail === "busy") { toast("Too many tries. Wait a few minutes"); return; }
+    if (enterFail === "offline") { toast("You're offline, try again"); return; }
+    if (enterFail === "busy") { toast("Too many tries, try again in a bit"); return; }
     toast("Sign in again to use that account");
     addAccountModal();
   }
@@ -5876,7 +5876,7 @@ function handleOpen(v) {
   if (!sbUser || !v) return;
   if (v === "notifs") go({ r: "notifs" });
   else if (v.startsWith("dm:") && /^[0-9a-f-]{36}$/i.test(v.slice(3))) openDm(v.slice(3));
-  else if (v.startsWith("post:") && /^[0-9a-f-]{36}$/i.test(v.slice(5))) openSharedPost(v.slice(5)).catch(() => { toast("Could not open this post"); });
+  else if (v.startsWith("post:") && /^[0-9a-f-]{36}$/i.test(v.slice(5))) openSharedPost(v.slice(5)).catch(() => { toast("Couldn't open this post"); });
   else if (v.startsWith("user:") && /^[0-9a-f-]{36}$/i.test(v.slice(5))) go({ r: "user", id: v.slice(5) });
 }
 function takeOpen() {
@@ -6016,7 +6016,7 @@ function confirmWait(email, pw, dn, u) {
     if (!r.ok || !r.body.session) { msg.textContent = signinMsg(r); return; }
     gone = true;
     const { data, error } = await sb.auth.setSession({ access_token: r.body.session.access_token, refresh_token: r.body.session.refresh_token });
-    if (error || !data.user) { toast("Could not sign in. Try again"); return; }
+    if (error || !data.user) { toast("Couldn't sign in, try again"); return; }
     sbUser = data.user;
     // the message key is made and locked with the password, like for any new account
     await Promise.race([loginBackup(pw).catch(() => {}), wait(10000)]);
@@ -6398,9 +6398,9 @@ function failText(r, fallback) {
 // any thrown error turned into a line that makes sense to a person
 function plainErr(e, fallback) {
   const m = String((e && e.message) || e || "");
-  if (/failed to fetch|networkerror|load failed|network request|abort|timed out|timeout/i.test(m)) return "No connection. Try again";
+  if (/failed to fetch|networkerror|load failed|network request|abort|timed out|timeout/i.test(m)) return "You're offline, try again";
   if (/row-level security|permission denied/i.test(m)) return "That is not allowed right now";
-  if (/rate_limited/i.test(m)) return "Too many changes. Wait a minute";
+  if (/rate_limited/i.test(m)) return "Slow down, try again in a minute";
   if (/post_locked/i.test(m)) return "Posting is paused for now";
   if (/need to open nook/i.test(m)) return "They have not opened messages yet";
   if (/message_too_long/i.test(m)) return "That message is too long";
@@ -6488,7 +6488,7 @@ async function passkeyAdd() {
   // a new key opens the account without the password, so the second step comes first
   const r = await withCode("passkey", { action: "reg-start" });
   if (!r) return false;
-  if (!r.ok) { toast(r.body && r.body.error === "too_many" ? "5 keys max. Remove one first" : "Could not start. Try again"); return false; }
+  if (!r.ok) { toast(r.body && r.body.error === "too_many" ? "You have 5 keys, remove one first" : "Could not start. Try again"); return false; }
   const o = r.body;
   let cred = null;
   try {
@@ -6895,13 +6895,13 @@ async function makeNewKey() {
 async function unlockModal() {
   if (!sbUser) return;
   const { data: rows, error: ke } = await sb.from("key_backups").select("mode").eq("user_id", sbUser.id);
-  if (ke) { toast("Could not load your backup"); return; }
+  if (ke) { toast("Couldn't load your backup"); return; }
   const has = k => (rows || []).some(r => r.mode === k);
   const items = [{ icon: "userswap", label: "Approve on my other phone", fn: waitForApprovalModal }];
   if (has("login")) items.push({ icon: "lock", label: "Use my login password", fn: () => restoreKeysModal("login") });
   if (has("recovery")) items.push({ icon: "pass", label: "Use my recovery password", fn: () => restoreKeysModal("recovery") });
   items.push({ icon: "trash", label: "Start fresh", danger: true, fn: () => confirmSheet("Start fresh? Older messages will not open anymore, here or for the other person.", "Start fresh", async () => {
-    try { await makeNewKey(); toast("New message key made"); setTimeout(() => location.reload(), 500); } catch (e) { toast("Could not do that. Try again"); }
+    try { await makeNewKey(); toast("New message key made"); setTimeout(() => location.reload(), 500); } catch (e) { toast("Couldn't do that, try again"); }
   }) });
   items.push({ label: "Cancel", cancel: true });
   sheet(items, "Open your messages");
@@ -7080,7 +7080,7 @@ async function restoreKeysModal(mode) {
 }
 async function backupSetupModal(changing) {
   let cur;
-  try { cur = await myKeys(); } catch (e) { toast(e && e.message === LOCKED_MSG ? LOCKED_MSG : plainErr(e, "Could not open your key")); return; }
+  try { cur = await myKeys(); } catch (e) { toast(e && e.message === LOCKED_MSG ? LOCKED_MSG : plainErr(e, "Couldn't open your key")); return; }
   const legacy = !cur.priv.extractable;
   const p1 = pwField("Recovery password"), p2 = pwField("Type it again");
   const msg = h("p", { class: "note", role: "alert" });
@@ -7553,7 +7553,7 @@ async function deleteDmMedia(row, i) {
   if (!m || m.id == null) return false;
   const path = storagePath(((m.media || [])[i] || {}).url, DM_BUCKET);
   const { data, error } = await sb.rpc("remove_dm_media", { p_msg: m.id, p_idx: i });
-  if (error) { toast("Could not delete that photo"); return false; }
+  if (error) { toast("Couldn't delete that photo"); return false; }
   if (path) sb.storage.from(DM_BUCKET).remove([path]).then(() => {}, () => {});
   if (data && data.deleted) {
     threadDrop(row._other, m.id);
@@ -7613,7 +7613,7 @@ function dmBubble(m, mine, otherId) {
     row.textContent = "";
     const body = msg.text !== undefined ? msg.text : msg.body;
     (msg.media || []).forEach((md, i) => row.append(dmMedia(md, otherId, () => openDmViewer(row, i))));
-    if (msg.rpost) { const rc = rCard(msg.rpost.id, false, msg.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(msg.rpost.id).catch(() => toast("Could not open that post")); }); row.append(rc); }
+    if (msg.rpost) { const rc = rCard(msg.rpost.id, false, msg.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(msg.rpost.id).catch(() => toast("Couldn't open that post")); }); row.append(rc); }
     if (msg.zpost) { const zc = zCard(msg.zpost); zc.addEventListener("click", e => { e.stopPropagation(); viewZPost(msg.zpost); }); row.append(zc); }
     const link = firstUrl(body);
     if (link) row.append(linkCard(link, true));
@@ -7749,7 +7749,7 @@ async function dmMenu(cv, inChat) {
     { icon: "edit", label: "Nickname", fn: () => nicknameModal(cv) },
     hidden ? { icon: "eyeoff", label: "Unhide chat", fn: () => {
       sb.from("dm_mutes").delete().eq("owner_id", sbUser.id).eq("target_id", cv.other).then(({ error }) => {
-        if (error) { toast("Could not unhide chat"); return; }
+        if (error) { toast("Couldn't unhide chat"); return; }
         dmHideSet.delete(cv.other); refreshBadge(); if (!inChat) render(); toast("Chat unhidden");
       });
     } } : { icon: "bellOff", label: muted ? "Unmute messages" : "Mute messages", fn: () => {
@@ -7757,13 +7757,13 @@ async function dmMenu(cv, inChat) {
       const setMute = async (ms, label) => {
         const until = ms ? new Date(Date.now() + ms).toISOString() : null;
         const { error } = await sb.from("dm_mutes").upsert({ owner_id: sbUser.id, target_id: cv.other, until_at: until, hidden: false }, { onConflict: "owner_id,target_id" });
-        if (error) { toast("Could not update mute"); return; }
+        if (error) { toast("Couldn't update mute"); return; }
         dmMuteSet.set(cv.other, ms ? Date.now() + ms : 0);
         done(); toast("Messages muted " + label);
       };
       if (muted) {
         sb.from("dm_mutes").delete().eq("owner_id", sbUser.id).eq("target_id", cv.other).then(({ error }) => {
-          if (error) { toast("Could not update mute"); return; }
+          if (error) { toast("Couldn't update mute"); return; }
           dmMuteSet.delete(cv.other); done(); toast("Messages unmuted");
         });
         return;
@@ -7779,7 +7779,7 @@ async function dmMenu(cv, inChat) {
     } },
     hidden ? null : { icon: "eyeoff", label: "Hide chat", fn: async () => {
       const { error } = await sb.from("dm_mutes").upsert({ owner_id: sbUser.id, target_id: cv.other, until_at: null, hidden: true }, { onConflict: "owner_id,target_id" });
-      if (error) { toast("Could not hide chat"); return; }
+      if (error) { toast("Couldn't hide chat"); return; }
       dmHideSet.add(cv.other); dmMuteSet.delete(cv.other);
       refreshBadge();
       if (inChat) back(); else render();
@@ -7801,7 +7801,7 @@ function nicknameModal(cv) {
         ? sb.from("nicknames").upsert({ owner_id: sbUser.id, target_id: cv.other, nickname: v })
         : sb.from("nicknames").delete().eq("owner_id", sbUser.id).eq("target_id", cv.other);
       const { error } = await q;
-      if (error) { toast("Could not save nickname"); return; }
+      if (error) { toast("Couldn't save nickname"); return; }
       if (v) nickMap.set(cv.other, v); else nickMap.delete(cv.other);
       cacheWrite("nicks:" + sbUser.id, Object.fromEntries(nickMap));
       close();
@@ -7813,7 +7813,7 @@ function nicknameModal(cv) {
 async function deleteChat(cv, inChat) {
   // only this person's view is cleared: the messages stay for the other person
   const { error } = await sb.rpc("clear_chat", { p_other: cv.other });
-  if (error) { toast("Could not delete chat"); return; }
+  if (error) { toast("Couldn't delete chat"); return; }
   socialAt = 0; inboxStale(); threadRuns.clear();
   await loadSocial(true);
   try { localStorage.removeItem(CACHE_PFX + "thread:" + sbUser.id + ":" + cv.other); } catch (e) {}
@@ -8001,7 +8001,7 @@ function dmV(c) {
       nb.classList.remove("tmpm");
       nb._sig = dmSig(saved);
       nb._m = Object.assign({}, saved, { text: reply, ai: true });
-    } catch (e) { nb.remove(); toast("Could not send Zenith's answer"); }
+    } catch (e) { nb.remove(); toast("Couldn't send Zenith's answer"); }
   };
   const doSend = async () => {
     if (!pend.length && !busy && !jobs.length && claudeCmd(ta, null, true) === "stop") return;
@@ -8048,7 +8048,7 @@ function dmV(c) {
       // what was typed in the meantime is never overwritten
       ta.value = ta.value.trim() ? text + "\n" + ta.value : text;
       pend.push(...srcs);
-      toast("Could not send. Try again");
+      toast("Couldn't send, try again");
       refreshStatus();
     }
     busy = false;
@@ -8165,7 +8165,7 @@ function hiddenChatsV() {
           e.stopPropagation();
           btn.disabled = true;
           sb.from("dm_mutes").delete().eq("owner_id", sbUser.id).eq("target_id", id).then(({ error: err }) => {
-            if (err) { btn.disabled = false; toast("Could not unhide"); return; }
+            if (err) { btn.disabled = false; toast("Couldn't unhide"); return; }
             dmHideSet.delete(id);
             row.remove();
             refreshBadge();
@@ -8210,7 +8210,7 @@ function accountV() {
         if (here) { toast("This is the browser you are using"); return; }
         sheet([{ icon: "usercut", label: "Log out of this device", danger: true, fn: async () => {
           const { error } = await sb.from("devices").update({ revoked: true }).eq("id", k.id);
-          toast(error ? "Could not log it out. Try again" : "Logged out on its next open");
+          toast(error ? "Could not log it out. Try again" : "It'll log out next time it opens");
           load();
         } }, { label: "Cancel", cancel: true }], k.name || "");
       }));
@@ -8236,7 +8236,7 @@ async function deviceSync() {
     const r = await sb.from("devices").select("id, revoked").eq("user_id", sbUser.id).eq("device_id", id).maybeSingle();
     // a missing table or no connection never signs anybody out
     if (r.error) return;
-    if (r.data && r.data.revoked) { await sb.from("devices").delete().eq("id", r.data.id); toast("Signed out from another device"); signOutNow(); return; }
+    if (r.data && r.data.revoked) { await sb.from("devices").delete().eq("id", r.data.id); toast("Another device signed you out"); signOutNow(); return; }
     await sb.from("devices").upsert({ user_id: sbUser.id, device_id: id, name: deviceName().slice(0, 80), platform: "web", last_seen: new Date().toISOString() }, { onConflict: "user_id,device_id" });
   } catch (e) {} finally { devBusy = false; }
 }
@@ -8280,7 +8280,7 @@ function blockedV() {
           e.stopPropagation();
           unblockBtn.disabled = true;
           sb.from("blocks").delete().eq("blocker_id", sbUser.id).eq("blocked_id", id).then(({ error: err }) => {
-            if (err) { unblockBtn.disabled = false; toast("Could not unblock"); return; }
+            if (err) { unblockBtn.disabled = false; toast("Couldn't unblock"); return; }
             row.remove();
             toast("Unblocked");
             loadFeed().catch(() => {});
@@ -8475,7 +8475,7 @@ function openNotif(n) {
     const lp = S.posts.find(x => x.remote === n.post_id);
     if (lp) { go({ r: "thread", id: lp.id }); return; }
     // a post this phone does not have yet (a reply of somebody, a new post of a person you follow) is fetched and opened
-    openSharedPost(n.post_id).catch(() => { toast("Could not open this post"); });
+    openSharedPost(n.post_id).catch(() => { toast("Couldn't open this post"); });
     return;
   }
   go({ r: "user", id: n.actor_id });
@@ -8506,7 +8506,7 @@ async function notifsV() {
       rAv({ name: a.name, avatar: a.avatar }, 40),
       h("div", { class: "nm" }, h("b", {}, nickOf(id) || a.name), h("span", { class: "sub" }, NOTE_WHAT[n.kind] || "")),
       h("span", { class: "time" }, ago(Date.parse(n.created_at)))),
-      async () => { const { error } = await sb.from("notifications").delete().eq("id", n.id); if (error) { toast("Could not delete"); return false; } return true; },
+      async () => { const { error } = await sb.from("notifications").delete().eq("id", n.id); if (error) { toast("Couldn't delete"); return false; } return true; },
       checkEmpty));
   });
   sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", sbUser.id).neq("kind", "message").is("read_at", null).then(() => refreshBadge(true));
@@ -8969,13 +8969,13 @@ async function boot() {
   // "Delete my account" in the idle account email: the settings page opens (deleting is there, with the password and a code); signed out, the sign in comes first
   else if (new URLSearchParams(location.search).get("go") === "delete") {
     try { const q = new URLSearchParams(location.search); q.delete("go"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}
-    if (sbUser && !ageHeld) { root("settings"); setTimeout(() => { try { toast("Delete account is at the bottom"); } catch (e) {} }, 800); }
+    if (sbUser && !ageHeld) { root("settings"); setTimeout(() => { try { toast("Scroll down to Delete account"); } catch (e) {} }, 800); }
     else setTimeout(() => { try { toast("Sign in to delete your account"); } catch (e) {} }, 800);
   }
   // the link of a "Confirm your email" email (through /confirmed/): the sign in page says so
   else if (new URLSearchParams(location.search).get("confirmed") === "1") {
     try { const q = new URLSearchParams(location.search); q.delete("confirmed"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "")); } catch (e) {}
-    setTimeout(() => { try { toast(sbUser ? "Your email is confirmed" : "Email confirmed. Sign in now"); } catch (e) {} }, 800);
+    setTimeout(() => { try { toast(sbUser ? "Your email is confirmed" : "Email confirmed, you can sign in"); } catch (e) {} }, 800);
   }
   // (a link that did not work is told by takeHashLogin, signed in or not)
   if (!sbUser || ageHeld) return;
@@ -8988,7 +8988,7 @@ async function boot() {
   warmInbox().catch(() => {});
   checkModNotices().catch(() => {});
   loadPostLock().catch(() => {});
-  try { if (sessionStorage.getItem("nook-welcome-back")) { sessionStorage.removeItem("nook-welcome-back"); toast("Welcome back. Account restored"); } } catch (e) {}
+  try { if (sessionStorage.getItem("nook-welcome-back")) { sessionStorage.removeItem("nook-welcome-back"); toast("Welcome back, account restored"); } } catch (e) {}
   setTimeout(maybeInstallPrompt, 6000);
   zenStart().catch(() => {});
   notesStart();
@@ -9034,7 +9034,7 @@ function setSaved(p, on) {
       p.svc = Math.max(0, (p.svc || 0) + (on ? -1 : 1));
       persist();
       try { refreshActs(p); } catch (e) {}
-      toast("Could not " + (on ? "save" : "remove") + " that post. Check your connection");
+      toast("Couldn't " + (on ? "save" : "remove") + " that post");
     };
     const q = (saveQ.get(p.remote) || Promise.resolve()).then(run).then(r => { if (r && r.error) undo(); }, undo);
     saveQ.set(p.remote, q);
@@ -9483,7 +9483,7 @@ async function takeShared() {
     if (cleaned) await sendLinkTo(t, cleaned);
     for (const f of files) {
       let src = f;
-      try { const out = await intake(f); src = typeof out === "string" ? await (await fetch(out)).blob() : out; } catch (e) { toast("Can't read that photo"); continue; }
+      try { const out = await intake(f); src = typeof out === "string" ? await (await fetch(out)).blob() : out; } catch (e) { toast("Couldn't read that photo"); continue; }
       await sendPicTo(t, src);
     }
   };

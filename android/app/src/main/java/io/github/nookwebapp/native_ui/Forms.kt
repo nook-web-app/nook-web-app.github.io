@@ -229,7 +229,7 @@ fun CodePanel(app: AppState, p: Panel.Code) {
                 if (!sending) { sending = true; app.scope.launch {
                     try {
                         val r = p.resend(); val b = r.body
-                        note = if (b.optString("error") == "need_code") (if (b.has("sent") && !b.optBoolean("sent")) "Wait a minute, then tap Send a new code again" else "New code sent. Check your email") else if (r.ok) "" else failText(r, "Could not send a new code. Try again")
+                        note = if (b.optString("error") == "need_code") (if (b.has("sent") && !b.optBoolean("sent")) "Wait a minute, then tap Send a new code again" else "New code sent. Check your email") else if (r.ok) "" else failText(r, "Couldn't send a new code, try again")
                     } finally { sending = false }
                 } }
             }.vpad(8.dp)) { T("Send a new code", Fs.md, color = LocalNook.current.muted) }
@@ -279,7 +279,7 @@ fun CheckEmailPanel(app: AppState, p: Panel.CheckEmail) {
             Box(Modifier.tap {
                 app.scope.launch {
                     val r = Sb.fn("signin", org.json.JSONObject().put("action", "signup").put("email", p.email).put("password", p.pw).put("username", p.user).put("display_name", p.name))
-                    note = if (r.ok) "Sent again. Check your email (and the spam folder)" else if (r.status == 429) "Too many emails. Wait a few minutes and try again" else failText(r, "Could not send it again. Try again later")
+                    note = if (r.ok) "Sent again. Check your email (and the spam folder)" else if (r.status == 429) "Too many emails. Wait a few minutes and try again" else failText(r, "Couldn't send it again. Try again later")
                 }
             }.vpad(8.dp)) { T("Send the email again", Fs.md, color = LocalNook.current.muted) }
         }
@@ -299,7 +299,7 @@ fun TotpSetupPanel(app: AppState, p: Panel) {
         if (sct == null) {
             if (pw.isEmpty()) return@Form "Type your password"
             val r = Sb.fn("totp", org.json.JSONObject().put("action", "begin").put("password", pw))
-            if (!r.ok) return@Form failText(r, "Could not start the setup.")
+            if (!r.ok) return@Form failText(r, "Couldn't start the setup.")
             secret = r.body.optString("uri") to r.body.optString("secret")
             "Then type the 6 digit code it shows"
         } else {

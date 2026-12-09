@@ -195,7 +195,7 @@ fun untilText(iso: String?): String {
 fun lockedMsg(until: String?) = "Too many tries. Try again " + untilText(until)
 fun failText(r: Fn?, fallback: String): String {
     val st = r?.status ?: 0
-    if (st == 0) return "Could not reach Nook. Check your connection and try again"
+    if (st == 0) return "Couldn't reach Nook. Check your connection and try again"
     if (st == 401) return "Your session ended. Sign in again"
     if (st == 429) return "Too many tries. Wait a few minutes and try again"
     if (st >= 500) return "Nook is having trouble. Try again in a minute"
@@ -210,10 +210,10 @@ fun authMsg(code: String, m: String, status: Int = 0): String = when {
     code == "validation_failed" || code == "email_address_invalid" || (m.contains("email", true) && m.contains("valid", true)) -> "That email does not look right. Check for typos"
     code == "over_email_send_rate_limit" || code == "over_request_rate_limit" || status == 429 -> "Too many tries. Wait a few minutes and try again"
     code == "signup_disabled" -> "New accounts are closed for now"
-    Regex("network|fetch", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "Could not reach Nook. Check your connection"
+    Regex("network|fetch", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "Couldn't reach Nook. Check your connection"
     // anything else says what the server said when it is a short plain line
     m.isNotBlank() && m.length < 120 && !m.contains("{") && !m.contains("<") -> m.trim().let { if (it.endsWith(".")) it else "$it." }
-    else -> "Something went wrong. Try again"
+    else -> "Something went wrong, try again"
 }
 private fun left(b: JSONObject): String { val n = b.optInt("left"); return if (n > 0) " $n" + (if (n == 1) " try" else " tries") + " left before a wait." else "" }
 fun signinMsg(r: Fn): String {
@@ -227,7 +227,7 @@ fun signinMsg(r: Fn): String {
         "not_confirmed" -> "This email is not confirmed yet. Open the link we sent you"
         "no_email" -> "Enter your email"
         "no_password" -> "Enter your password"
-        else -> failText(r, "Could not sign in. Try again")
+        else -> failText(r, "Couldn't sign in, try again")
     }
 }
 fun setpwMsg(r: Fn): String = when (r.body.optString("error")) {
@@ -235,7 +235,7 @@ fun setpwMsg(r: Fn): String = when (r.body.optString("error")) {
     "setpw_failed" -> if (r.body.optString("code") == "new_device") r.body.optString("message") else authMsg(r.body.optString("code"), r.body.optString("message"))
     "no_password" -> "Enter your current password"
     "not_signed_in" -> "You are signed out. Sign in again"
-    else -> failText(r, "Could not change the password. Try again")
+    else -> failText(r, "Couldn't change the password, try again")
 }
 fun pwBytes(v: String) = v.toByteArray().size
 val EMAIL_RE = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")
@@ -266,8 +266,8 @@ suspend fun Online.signIn(email: String, pw: String): String? {
 suspend fun Online.signedIn(r: Fn, email: String, pw: String, fresh: Boolean = false): String? {
     if (r.body.optString("error") == "banned") { showBanned(email); return null }
     if (!r.ok) return signinMsg(r)
-    val ss = r.body.optJSONObject("session") ?: return "Could not sign in. Try again"
-    Sb.takeSession(ss.optString("access_token"), ss.optString("refresh_token")) ?: return "Could not sign in. Try again"
+    val ss = r.body.optJSONObject("session") ?: return "Couldn't sign in, try again"
+    Sb.takeSession(ss.optString("access_token"), ss.optString("refresh_token")) ?: return "Couldn't sign in, try again"
     me = Sb.user
     app.banEmail = ""
     // an account that was deleted less than 30 days ago comes back here; the typed password opens the saved chat key on a new phone
@@ -295,13 +295,13 @@ suspend fun Online.signUp(name: String, user: String, email: String, pw: String)
     if (!sr.ok) return if (sr.body.optString("error") == "signup_failed") authMsg(sr.body.optString("code"), sr.body.optString("message"), sr.body.optInt("status")) else signinMsg(sr)
     // the email has to be confirmed first: the server makes the profile at the first sign in after that
     val ss = sr.body.optJSONObject("session") ?: run { app.panels.add(Panel.CheckEmail(email, pw, name, user)); return "" }
-    val got = Sb.takeSession(ss.optString("access_token"), ss.optString("refresh_token")) ?: return "Could not sign in. Try again"
+    val got = Sb.takeSession(ss.optString("access_token"), ss.optString("refresh_token")) ?: return "Couldn't sign in, try again"
     val ins = Sb.insert("accounts", JSONObject().put("id", got.user.id).put("username", user).put("display_name", name))
     if (!ins.ok) {
         // no half made account is left behind: the login that was just made is removed again
         Sb.fn("delete-account")
         Sb.signOut()
-        return if (ins.error?.code == "23505") "That username is taken" else plainErr(ins.error?.message, "Could not create the account")
+        return if (ins.error?.code == "23505") "That username is taken" else plainErr(ins.error?.message, "Couldn't create the account")
     }
     me = Sb.user
     s.wipe(); s.localUid = got.user.id; s.profile.handle = user; s.profile.name = name; s.signedIn = true; app.persist()
@@ -373,8 +373,8 @@ fun Online.switchAccount(id: String) {
         runCatching { pushDetach() }
         when (enterAccount(target)) {
             "" -> {}
-            "offline" -> app.say("No connection. Try again")
-            "busy" -> app.say("Too many tries. Wait a few minutes")
+            "offline" -> app.say("You're offline, try again")
+            "busy" -> app.say("Too many tries, try again in a bit")
             else -> { app.say("Sign in again to use that account"); app.panels.add(Panel.AddAccount) }
         }
     }
@@ -411,12 +411,12 @@ suspend fun Online.addAccount(email: String, pw: String): String? {
     val r = withCode("signin", JSONObject().put("email", email).put("password", pw)) ?: return ""
     if (r.body.optString("error") == "banned") return "That account is banned"
     if (!r.ok) return signinMsg(r)
-    val ss = r.body.optJSONObject("session") ?: return "Could not sign in. Try again"
+    val ss = r.body.optJSONObject("session") ?: return "Couldn't sign in, try again"
     val at = ss.optString("access_token"); val rt = ss.optString("refresh_token")
-    val id = jwtSub(at) ?: return "Could not sign in. Try again"
+    val id = jwtSub(at) ?: return "Couldn't sign in, try again"
     if (id == cur.id) return "That is the account you are in"
     val info = infoForSession(at, id)
-    if (info == null || info.optString("username").isEmpty()) return "Could not load that account. Try again"
+    if (info == null || info.optString("username").isEmpty()) return "Couldn't load that account, try again"
     val l = acctList().filter { it.id != id }.toMutableList()
     l.add(SavedAcct(id, rt, info.optString("username"), info.optString("display_name").ifEmpty { info.optString("username") }, info.optStr("avatar")?.takeIf { it.length < 400_000 }, false))
     putList(l)
@@ -429,14 +429,14 @@ suspend fun Online.newAccount(name: String, user: String, email: String, pw: Str
     if (Sb.get(Q("accounts").select("id").eq("username", user)).one != null) return "That username is taken"
     if (pwned(pw)) return PWNED_MSG
     val sr = Sb.fn("signin", JSONObject().put("action", "signup").put("email", email).put("password", pw).put("username", user).put("display_name", name))
-    if (sr.status == 0) return "Could not reach Nook. Check your connection"
+    if (sr.status == 0) return "Couldn't reach Nook. Check your connection"
     if (!sr.ok) return if (sr.body.optString("error") == "signup_failed") authMsg(sr.body.optString("code"), sr.body.optString("message"), sr.body.optInt("status")) else signinMsg(sr)
     val ss = sr.body.optJSONObject("session") ?: return "Account created. Check $email and tap the link, then add it with Add account"
     val at = ss.optString("access_token"); val rt = ss.optString("refresh_token")
-    val id = jwtSub(at) ?: return "Could not set it up. Try again"
+    val id = jwtSub(at) ?: return "Couldn't set it up, try again"
     // a separate login, so the account that is open keeps its own
     val ins = Sb.asUser(at, "POST", "accounts", JSONObject().put("id", id).put("username", user).put("display_name", name))
-    if (ins.first !in 200..299) return if (ins.second.contains("23505")) "That username is taken" else "Could not save the account. Try again"
+    if (ins.first !in 200..299) return if (ins.second.contains("23505")) "That username is taken" else "Couldn't save the account, try again"
     // its message key is made now and saved locked with the password, like for any new account
     val keyFail = !runCatching { newAccountKey(id, at, pw) }.getOrDefault(false)
     val l = acctList().filter { it.id != id }.toMutableList()
@@ -462,10 +462,10 @@ suspend fun Online.linkSavedAccounts(newId: String, newToken: String?) {
 // linkedLoginModal(): a linked account that is not on this phone yet opens here with its password
 suspend fun Online.linkedLogin(x: SavedAcct, pw: String): String? {
     val r = withCode("signin", JSONObject().put("action", "linked").put("target", x.id).put("password", pw)) ?: return ""
-    if (r.status == 0) return "Could not reach Nook. Check your connection"
+    if (r.status == 0) return "Couldn't reach Nook. Check your connection"
     if (r.body.optString("error") == "banned") return "That account is banned"
     if (!r.ok) return if (r.body.optString("error") == "not_linked") "That account is not linked anymore" else signinMsg(r)
-    val ss = r.body.optJSONObject("session") ?: return "Could not sign in. Try again"
+    val ss = r.body.optJSONObject("session") ?: return "Couldn't sign in, try again"
     val l = acctList().filter { it.id != x.id }.toMutableList()
     l.add(SavedAcct(x.id, ss.optString("refresh_token"), x.username, x.name, x.avatar, false)); putList(l)
     switchAccount(x.id)
@@ -507,7 +507,7 @@ fun Online.openAccounts() {
         })
         if (all.any { it.id == cur.id } && cur.id != mainId && mainId != null && mainId in linked) risky.add(SheetItem("Unlink this account", "close", danger = true) {
             app.confirm("Unlink @" + s.profile.handle + " from your other accounts? They stop listing each other on other phones.", "Unlink") {
-                app.scope.launch { val r = Sb.delete(Q("account_links").or("a.eq.${cur.id},b.eq.${cur.id}")); app.say(if (r.ok) "Unlinked" else "Could not unlink") }
+                app.scope.launch { val r = Sb.delete(Q("account_links").or("a.eq.${cur.id},b.eq.${cur.id}")); app.say(if (r.ok) "Unlinked" else "Couldn't unlink") }
             }
         })
         if (risky.isNotEmpty()) items.add(SheetItem("Remove or unlink", "close", danger = true) { app.open(risky + SheetItem("Cancel", cancel = true), "@" + s.profile.handle) })
@@ -521,7 +521,7 @@ fun Online.openAccounts() {
 // verifyPassword(): the current password is checked through the signin function so the same limit applies
 suspend fun Online.verifyPassword(pw: String): String? {
     val r = Sb.fn("signin", JSONObject().put("check", true).put("password", pw))
-    if (r.status == 0) return "Could not reach Nook. Check your connection"
+    if (r.status == 0) return "Couldn't reach Nook. Check your connection"
     if (r.ok) { r.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }; return null }
     if (r.body.optString("error") == "wrong_password") return "Current password is wrong" + r.body.optInt("left").let { if (it > 0) ". $it" + (if (it == 1) " try" else " tries") + " left before a wait" else "" }
     return signinMsg(r)
@@ -537,11 +537,11 @@ suspend fun Online.changePassword(cur: String, nw0: String, again0: String): Str
     if (nw == cur.trim()) return "Pick a different password"
     if (pwned(nw)) return PWNED_MSG
     val pr = withCode("signin", JSONObject().put("action", "setpw").put("current", cur).put("password", nw)) ?: return "Not changed: it needs the code"
-    if (pr.status == 0) return "Could not reach Nook. Check your connection"
+    if (pr.status == 0) return "Couldn't reach Nook. Check your connection"
     if (!pr.ok) return setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
     val kr = runCatching { loginBackup(nw, reseal = true) }.getOrDefault("fail")
-    app.say(if (kr == "fail") "Password changed, key not saved" else "Password changed")
+    app.say(if (kr == "fail") "Password changed, key didn't save" else "Password changed")
     return null
 }
 
@@ -553,7 +553,7 @@ suspend fun Online.changeEmail(cur: String, email: String, verified: Boolean = f
     if (!verified) verifyPassword(cur)?.let { return it }
     // through the signin function, which holds back a device that signed in less than a day ago and asks for the second step
     val r = withCode("signin", JSONObject().put("action", "email").put("email", e).put("redirectTo", "https://nook-web-app.github.io/reset/?rn=email")) ?: return "Not changed: it needs the code"
-    if (r.ok) { app.say("Link sent. Check your email"); watchEmailChange(e); return null }
+    if (r.ok) { app.say("Check your email for the link"); watchEmailChange(e); return null }
     val b = r.body
     val err = when {
         b.optString("code") == "new_device" -> Err("new_device", b.optString("message"), r.status)
@@ -561,7 +561,7 @@ suspend fun Online.changeEmail(cur: String, email: String, verified: Boolean = f
         else -> Err(b.optString("code").ifEmpty { b.optString("error") }, b.optString("message"), r.status)
     }
     return when {
-        err.status == 0 -> "Could not reach Nook. Check your connection"
+        err.status == 0 -> "Couldn't reach Nook. Check your connection"
         err.code == "new_device" || err.code == "same_email" -> err.message
         err.code == "email_exists" || err.code == "user_already_exists" || Regex("already (been )?registered", RegexOption.IGNORE_CASE).containsMatchIn(err.message) -> "That email is already used by another account"
         err.code == "over_email_send_rate_limit" || err.status == 429 -> "Too many emails were sent. Wait a few minutes and try again"
@@ -577,8 +577,8 @@ suspend fun Online.sendReset(ident: String, code: String): String? {
     val nonce = Crypto.b64(Crypto.random(18)).replace("+", "-").replace("/", "_").trimEnd('=')
     Cache.write("reset-nonce", JSONObject().put("n", nonce).put("t", System.currentTimeMillis()))
     val r = Sb.fn("totp", JSONObject().put("action", "reset").put("ident", ident).put("code", code.replace(Regex("\\s+"), "")).put("redirectTo", "https://nook-web-app.github.io/reset/?rn=$nonce"))
-    if (!r.ok) return if (r.status == 0) "Could not reach the server. Try again later." else "Could not send the link. Try again later."
-    app.say("Reset link sent. Open it here")
+    if (!r.ok) return if (r.status == 0) "Couldn't reach the server. Try again later." else "Couldn't send the link. Try again later."
+    app.say("Reset link sent to your email")
     return null
 }
 
@@ -590,18 +590,18 @@ suspend fun Online.recoverWithCode(ident: String, code: String, pw: String, pw2:
     if (pw != pw2) return "New passwords do not match"
     if (pwned(pw)) return PWNED_MSG
     val r = Sb.fn("totp", JSONObject().put("action", "recover").put("ident", ident).put("code", c).put("password", pw))
-    if (!r.ok) return failText(r, "Could not reset the password")
-    app.say("Password changed. Sign in now")
+    if (!r.ok) return failText(r, "Couldn't reset the password")
+    app.say("Password changed, sign in again")
     return null
 }
 
 // the reset link of an email opened this app (the reset page passes it on): it must carry the nonce made here
 suspend fun Online.takeResetLink(access: String, refresh: String, rn: String): Boolean {
     val mine = (Cache.read("reset-nonce")?.v as? JSONObject)?.takeIf { System.currentTimeMillis() - it.optLong("t") < 2 * 3600_000 }?.optString("n") ?: ""
-    if (mine.length < 16 || rn != mine) { app.say("Open that link on the other device"); return false }
+    if (mine.length < 16 || rn != mine) { app.say("Open the link on the other device"); return false }
     val c = jwtClaims(access)
-    if (c == null || c.optString("iss") != "$SB_URL/auth/v1" || c.optString("role") != "authenticated" || c.optString("sub").isEmpty()) { app.say("That link expired. Get a new one"); return false }
-    Sb.takeSession(access, refresh) ?: run { app.say("Could not check the link"); return false }
+    if (c == null || c.optString("iss") != "$SB_URL/auth/v1" || c.optString("role") != "authenticated" || c.optString("sub").isEmpty()) { app.say("That link has expired"); return false }
+    Sb.takeSession(access, refresh) ?: run { app.say("Couldn't check the link, try again"); return false }
     Cache.remove("reset-nonce")
     // remembered until the new password is saved: an app closed half way opens the new password screen again, not a plain sign in
     Cache.write("reset-open", System.currentTimeMillis())
@@ -616,12 +616,12 @@ suspend fun Online.setNewPassword(pw: String, pw2: String): String? {
     if (pw != pw2) return "New passwords do not match"
     if (pwned(pw)) return PWNED_MSG
     val pr = withCode("signin", JSONObject().put("action", "setpw").put("password", pw)) ?: return "Not changed: it needs the code"
-    if (pr.status == 0) return "Could not reach Nook. Check your connection"
+    if (pr.status == 0) return "Couldn't reach Nook. Check your connection"
     if (!pr.ok) return if (pr.body.optString("error") == "no_password") "This link has run out. Ask for a new one" else setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
     Cache.remove("reset-open")
     val kr = runCatching { loginBackup(pw, reseal = true) }.getOrDefault("fail")
-    app.say(if (kr == "fail") "Password changed, key not saved" else "Password changed")
+    app.say(if (kr == "fail") "Password changed, key didn't save" else "Password changed")
     restart()
     return null
 }
@@ -635,11 +635,11 @@ suspend fun Online.securePassword(a0: String, b0: String): String? {
     if (a != b) return "New passwords do not match"
     if (pwned(a)) return PWNED_MSG
     val pr = withCode("signin", JSONObject().put("action", "secure").put("password", a)) ?: return "Not changed: it needs the code"
-    if (pr.status == 0) return "Could not reach Nook. Check your connection"
+    if (pr.status == 0) return "Couldn't reach Nook. Check your connection"
     if (!pr.ok) return setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
     val kr = runCatching { loginBackup(a, reseal = true) }.getOrDefault("fail")
-    app.say(if (kr == "fail") "Password changed, key not saved" else "Changed. Other devices signed out")
+    app.say(if (kr == "fail") "Password changed, key didn't save" else "Done, other devices are signed out")
     return null
 }
 
@@ -648,7 +648,7 @@ suspend fun Online.securePassword(a0: String, b0: String): String? {
 // the account is hidden until the next sign in; the caller has already proved who is asking (password or fingerprint)
 suspend fun Online.deactivate(): String? {
     val r = Sb.rpc("set_my_deactivated", JSONObject().put("flag", true))
-    if (!r.ok) return "Could not deactivate. Try again"
+    if (!r.ok) return "Couldn't deactivate, try again"
     runCatching { pushDetach() }
     leaveThisAccount(true)
     return null
@@ -664,7 +664,7 @@ suspend fun Online.checkDeleteLogin(email: String, pw: String): String? {
 // delete-account: the account is hidden and kept for 30 days; the phone is cleared
 suspend fun Online.deleteAccount(): String? {
     val r = Sb.fn("delete-account")
-    if (!r.ok) return failText(r, "Could not delete the account. Try again")
+    if (!r.ok) return failText(r, "Couldn't delete the account, try again")
     runCatching { pushDetach() }
     dropMyKeys()
     leaveThisAccount(false)
@@ -724,6 +724,6 @@ fun lockText(ms: Long): String { val h = maxOf(1, Math.ceil(ms / 3.6e6).toInt())
 // the banned page's Download my data: the posts, photos, profile and chats of the banned account in one zip
 suspend fun Online.banExport(email: String, pw: String, say: (String) -> Unit): File? {
     val r = Sb.fn("ban-export", JSONObject().put("email", email).put("password", pw), token = "")
-    if (!r.ok) { say(if (r.body.optString("error") == "locked") lockedMsg(r.body.optStr("until")) else r.body.optString("error").ifEmpty { "Could not get your data" }); return null }
+    if (!r.ok) { say(if (r.body.optString("error") == "locked") lockedMsg(r.body.optStr("until")) else r.body.optString("error").ifEmpty { "Couldn't get your data" }); return null }
     return buildBanZip(r.body, say)
 }

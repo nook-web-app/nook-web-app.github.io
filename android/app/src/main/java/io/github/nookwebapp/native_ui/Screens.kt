@@ -123,7 +123,7 @@ private fun FeedEmpty(photos: Boolean) {
     val st = app.on.feedStatus
     when {
         st == "ok" || !app.signedIn -> Empty("smile", if (photos) "No media posts yet." else "No posts yet. Write your first one.")
-        st == "error" -> Fail("Could not load posts. Check your connection.") { app.on.feedTries = 0; app.on.feedStatus = "loading"; app.on.loadFeed() }
+        st == "error" -> Fail("Couldn't load posts. Check your connection.") { app.on.feedTries = 0; app.on.feedStatus = "loading"; app.on.loadFeed() }
         else -> Loading()
     }
 }
@@ -367,14 +367,14 @@ fun SearchScreen() {
             while (true) {
                 info = "Suggested people, refreshed often"
                 val (got, next) = app.on.suggest()
-                if (got == null) { rows = emptyList(); empty = "Could not load people." } else { rows = got; empty = "No one to suggest yet." }
+                if (got == null) { rows = emptyList(); empty = "Couldn't load people." } else { rows = got; empty = "No one to suggest yet." }
                 delay(next)
             }
         } else {
             delay(300)
             info = ""
             val got = app.on.searchPeople(t)
-            if (got == null) { rows = emptyList(); empty = "Could not search." } else { rows = got; empty = "No one found." }
+            if (got == null) { rows = emptyList(); empty = "Couldn't search." } else { rows = got; empty = "No one found." }
         }
     }
     Page({ Bar("Search", { Lead() }) }) {
@@ -405,7 +405,7 @@ fun NotifsScreen() {
         val n = notes
         LazyColumn(Modifier.fillMaxSize()) {
             when {
-                fail && n == null -> item { Fail("Could not load notifications. Check your connection.") { fail = false; tries++ } }
+                fail && n == null -> item { Fail("Couldn't load notifications. Check your connection.") { fail = false; tries++ } }
                 n == null -> item { Loading() }
                 n.isEmpty() -> item { Empty("bell", "No notifications yet.") }
                 else -> items(n, key = { it.id }) { x ->
@@ -463,7 +463,7 @@ fun FollowsScreen(r: Route.Follows) {
         val l = ids
         LazyColumn(Modifier.fillMaxSize()) {
             when {
-                l == null && fail -> item { Fail("Could not load this list. Check your connection.") { fail = false; tries++ } }
+                l == null && fail -> item { Fail("Couldn't load this list. Check your connection.") { fail = false; tries++ } }
                 l == null -> item { Loading() }
                 l.isEmpty() -> item { Empty("user", if (r.followers) "No followers yet." else "Not following anyone yet.") }
                 else -> items(l, key = { it }) { id -> PersonRow(id, accts[id], nick = false) { app.go(Route.User(id)) } }
@@ -486,7 +486,7 @@ fun BlockedScreen() {
         val l = ids
         LazyColumn(Modifier.fillMaxSize()) {
             when {
-                fail -> item { Fail("Could not load blocked accounts.") { fail = false; tries++ } }
+                fail -> item { Fail("Couldn't load blocked accounts.") { fail = false; tries++ } }
                 l == null -> item { Loading() }
                 l.isEmpty() -> item { Empty("user", "You have not blocked anyone.") }
                 else -> items(l, key = { it }) { id ->
@@ -512,7 +512,7 @@ fun ArchivedScreen() {
         val l = rows
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
             when {
-                fail -> item { Fail("Could not load archived posts.") { fail = false; tries++ } }
+                fail -> item { Fail("Couldn't load archived posts.") { fail = false; tries++ } }
                 l == null -> item { Loading() }
                 l.isEmpty() -> item { Empty("archive", "No archived posts. Only you see the posts you archive.") }
                 else -> items(l, key = { it.optString("id") }) { r ->
@@ -551,7 +551,7 @@ fun HiddenScreen() {
         val l = ids
         LazyColumn(Modifier.fillMaxSize()) {
             when {
-                fail && l == null -> item { Fail("Could not load hidden chats.") { fail = false; tries++ } }
+                fail && l == null -> item { Fail("Couldn't load hidden chats.") { fail = false; tries++ } }
                 l == null -> item { Loading() }
                 l.isEmpty() -> item { Empty("user", "You have no hidden chats.") }
                 else -> items(l, key = { it }) { id ->

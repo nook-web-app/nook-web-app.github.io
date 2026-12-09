@@ -473,7 +473,7 @@ class Online(val app: AppState) {
                     // a lost answer can hide that the server did take the tap: the real state is read back
                     val truth = Sb.get(Q("likes").select("post_id").eq("user_id", me).eq("post_id", p.remote!!))
                     if (truth.ok && (truth.one != null) != p.liked) { p.liked = truth.one != null; p.lc = maxOf(0, p.lc + if (p.liked) 1 else -1) }
-                    noteTap(p, 'l'); app.persist(); app.say("Could not update like")
+                    noteTap(p, 'l'); app.persist(); app.say("Couldn't update like")
                 }
             } finally { busyTaps.remove("l" + p.id) }
         }
@@ -490,7 +490,7 @@ class Online(val app: AppState) {
                 val r = if (on) Sb.insert("reposts", JSONObject().put("user_id", me).put("post_id", p.remote))
                 else Sb.delete(Q("reposts").eq("user_id", me).eq("post_id", p.remote!!))
                 val e = r.error
-                if (e != null && !(on && e.code == "23505")) { p.reposted = !on; p.rpc = maxOf(0, p.rpc + if (on) -1 else 1); noteTap(p, 'r'); app.persist(); app.say("Could not update repost") }
+                if (e != null && !(on && e.code == "23505")) { p.reposted = !on; p.rpc = maxOf(0, p.rpc + if (on) -1 else 1); noteTap(p, 'r'); app.persist(); app.say("Couldn't update repost") }
             } finally { busyTaps.remove("r" + p.id) }
         }
     }
@@ -517,7 +517,7 @@ class Online(val app: AppState) {
                 if (on) sv.remove(r) else sv.add(r)
                 p.svc = maxOf(0, p.svc + if (on) -1 else 1)
                 app.persist()
-                app.say("Could not " + (if (on) "save" else "remove") + " that post")
+                app.say("Couldn't " + (if (on) "save" else "remove") + " that post")
             }
         }
         saveQ[r] = job
@@ -583,7 +583,7 @@ class Online(val app: AppState) {
                 if (np.imgs.isNotEmpty()) {
                     // photos of an earlier try that had no clear answer are used again, not uploaded a second time
                     urls = pendUp[np.id] ?: uploadMedia(np.imgs)?.also { pendUp[np.id] = it }
-                    if (urls == null) { if (!quiet) app.say("Photo will send when online"); return@launch }
+                    if (urls == null) { if (!quiet) app.say("Photo will send when you're online"); return@launch }
                     row.put("media_url", JSONArray(urls).toString())
                 }
                 if (par != null) row.put("parent_id", par.remote)
@@ -620,7 +620,7 @@ class Online(val app: AppState) {
                     }
                     // a definitive refusal from the server is not tried again, so it cannot hold back the posts after it
                     if (e != null && e.code.isNotEmpty()) np.noRetry = true
-                    if (!quiet) app.say("Post will send when online")
+                    if (!quiet) app.say("Post will send when you're online")
                 }
             } finally { np.sending = false; Keep.end(app.ctx) }
         }
@@ -667,7 +667,7 @@ class Online(val app: AppState) {
     }
 
     fun serverDelete(items: List<LPost>) = app.scope.launch {
-        try { deleteRemote(items) } catch (e: Exception) { app.say("Delete will finish when online") }
+        try { deleteRemote(items) } catch (e: Exception) { app.say("It'll delete when you're online") }
     }
 
     // syncEdit(): true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
@@ -676,14 +676,14 @@ class Online(val app: AppState) {
         val kept = origin.mapIndexedNotNull { i, src -> if (src in now) ed.media.getOrNull(i) else null }
         val added = now.filter { it !in origin }
         val up = if (added.isNotEmpty()) uploadMedia(added) else emptyList()
-        if (up == null) { app.say("Upload failed, edit not saved"); return false }
+        if (up == null) { app.say("Photo didn't upload, edit not saved"); return false }
         val upPaths = up.mapNotNull { u -> Sb.pathOf(u, "media")?.takeIf { it.startsWith("$uid/") && u !in ed.media } }
         val all = kept + up
         val r = Sb.update(Q("posts").eq("id", ed.remote!!), JSONObject().put("body", text).put("media_url", if (all.isEmpty()) JSONObject.NULL else JSONArray(all).toString()))
         if (!r.ok) {
             // a refused edit leaves the new photos unused (an answer that never came may still have saved it, so they stay then)
             if (upPaths.isNotEmpty() && r.error?.code?.isNotEmpty() == true) app.scope.launch { Sb.remove("media", upPaths) }
-            app.say(if (r.error?.message?.contains("rate_limited") == true) "Wait a few seconds to edit again" else "Edit not saved. Try again")
+            app.say(if (r.error?.message?.contains("rate_limited") == true) "Wait a few seconds to edit again" else "Couldn't save the edit, try again")
             return false
         }
         val dropped = ed.media.filter { it !in all }.mapNotNull { Sb.pathOf(it, "media") }
@@ -696,10 +696,10 @@ class Online(val app: AppState) {
     fun archivePost(p: LPost) {
         val me = uid
         val rid = p.remote
-        if (me == null || rid == null) { app.say("Wait for the post to upload"); return }
+        if (me == null || rid == null) { app.say("Hang on, the post is still uploading"); return }
         app.scope.launch {
             val r = Sb.update(Q("posts").eq("id", rid), JSONObject().put("archived_at", java.time.Instant.now().toString()))
-            if (!r.ok) { app.say("Could not archive the post"); return@launch }
+            if (!r.ok) { app.say("Couldn't archive the post"); return@launch }
             if (p.pinned) Sb.update(Q("accounts").eq("id", me), JSONObject().put("pinned_post_id", JSONObject.NULL))
             dropLocalPosts(listOf(rid))
             app.say("Archived. Find it in Settings")
@@ -714,13 +714,13 @@ class Online(val app: AppState) {
     // deleteArchived(): an archived post goes for good (its photos go with it on the server)
     suspend fun deleteArchived(id: String): Boolean {
         val r = Sb.delete(Q("posts").eq("id", id))
-        if (!r.ok) { app.say("Could not delete the post"); return false }
+        if (!r.ok) { app.say("Couldn't delete the post"); return false }
         app.say("Post deleted")
         return true
     }
     suspend fun unarchive(id: String): Boolean {
         val r = Sb.update(Q("posts").eq("id", id), JSONObject().put("archived_at", JSONObject.NULL))
-        if (!r.ok) { app.say("Could not bring it back"); return false }
+        if (!r.ok) { app.say("Couldn't bring it back"); return false }
         app.say("Back on your profile")
         loadFeed()
         return true
@@ -729,11 +729,11 @@ class Online(val app: AppState) {
     // togglePin(): one post of yours sits at the top of your profile
     fun togglePin(p: LPost) {
         val me = uid
-        if (me == null || p.remote == null) { app.say("Wait for the post to upload"); return }
+        if (me == null || p.remote == null) { app.say("Hang on, the post is still uploading"); return }
         app.scope.launch {
             val was = p.pinned
             val r = Sb.update(Q("accounts").eq("id", me), JSONObject().put("pinned_post_id", if (was) JSONObject.NULL else p.remote))
-            if (!r.ok) { app.say("Could not " + (if (was) "unpin" else "pin") + " the post"); return@launch }
+            if (!r.ok) { app.say("Couldn't " + (if (was) "unpin" else "pin") + " the post"); return@launch }
             s.posts.forEach { it.pinned = false }
             p.pinned = !was
             app.persist()
@@ -753,7 +753,7 @@ class Online(val app: AppState) {
                 app.scope.launch {
                     val res = Sb.insert("reports", JSONObject().put("reporter_id", me).put("post_id", r).put("reason", k))
                     val e = res.error
-                    if (e != null && e.code != "23505") { app.say(if (e.code == "P0001") "Too many reports. Try again later" else "Could not send the report"); return@launch }
+                    if (e != null && e.code != "23505") { app.say(if (e.code == "P0001") "Too many reports. Try again later" else "Couldn't send the report"); return@launch }
                     app.say("Thanks, we will check it")
                 }
             }
@@ -764,7 +764,7 @@ class Online(val app: AppState) {
     fun zenithOfOwner(p: LPost) = p.ra != null && p.remote != null && isOwner() && zenId() != null && p.ra.id == zenId()
     fun deleteZenithPost(p: LPost) = app.scope.launch {
         val r = Sb.rpc("nook_owner_delete_zenith_post", JSONObject().put("p_id", p.remote))
-        if (!r.ok || r.data != true) { app.say("Could not delete the post"); return@launch }
+        if (!r.ok || r.data != true) { app.say("Couldn't delete the post"); return@launch }
         val gone = (listOf(p.id) + s.flat(p.id).map { it.first.id }).toSet()
         s.posts.removeAll { it.id in gone }
         s.lists.forEach { l -> l.ids.removeAll { it in gone } }
@@ -809,12 +809,12 @@ class Online(val app: AppState) {
 }
 
 // plainErr(): any error turned into a line that makes sense to a person
-fun plainErr(m0: String?, fallback: String = "Something went wrong. Try again"): String {
+fun plainErr(m0: String?, fallback: String = "Something went wrong, try again"): String {
     val m = m0 ?: ""
     return when {
-        Regex("failed to fetch|networkerror|load failed|network|abort|timed out|timeout", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "No connection. Try again"
+        Regex("failed to fetch|networkerror|load failed|network|abort|timed out|timeout", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "You're offline, try again"
         Regex("row-level security|permission denied", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "That is not allowed right now"
-        m.contains("rate_limited", true) -> "Too many changes. Wait a minute"
+        m.contains("rate_limited", true) -> "Slow down, try again in a minute"
         m.contains("post_locked", true) -> "Posting is paused for now"
         m.contains("need to open nook", true) -> "They haven't opened messages yet"
         m.contains("message_too_long", true) -> "That message is too long"

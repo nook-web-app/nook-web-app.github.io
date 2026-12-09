@@ -38,7 +38,7 @@ suspend fun Online.deviceSync(): Boolean {
 // the check at every start and every return to the app
 fun Online.deviceCheck() {
     app.scope.launch {
-        if (!deviceSync()) { app.say("Signed out from another device"); signOutNow() }
+        if (!deviceSync()) { app.say("Another device signed you out"); signOutNow() }
     }
 }
 

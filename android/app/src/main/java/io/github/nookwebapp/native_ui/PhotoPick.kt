@@ -31,7 +31,7 @@ fun rememberPicker(multi: Int, onDone: (List<String>) -> Unit): Picker {
             val dir = app.store.mediaDir ?: return@launch
             var bad = 0
             val out = withContext(Dispatchers.IO) { uris.mapNotNull { u -> Photos.intake(ctx, dir, u).also { if (it == null) bad++ } } }
-            if (bad > 0) app.say(if (bad == 1) "Can't read that photo" else "Could not add $bad files")
+            if (bad > 0) app.say(if (bad == 1) "Couldn't read that photo" else "Couldn't add $bad files")
             onDone(out)
         }
     }

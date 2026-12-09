@@ -206,7 +206,7 @@ fun Pic(path: String?, modifier: Modifier = Modifier, want: Int = 1280, scale: C
     if (failed && auto < 3) { Box(if (bare) modifier else modifier.background(c.bg2).shimmer()); return }
     if (failed) {
         Box(modifier.background(c.bg2).tap { auto = 0; attempt++ }, contentAlignment = androidx.compose.ui.Alignment.Center) {
-            T("Could not load this photo. Tap to try again", Fs.sm, color = c.muted, align = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(androidx.compose.ui.unit.Dp(16f)))
+            T("Couldn't load this photo. Tap to try again", Fs.sm, color = c.muted, align = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(androidx.compose.ui.unit.Dp(16f)))
         }
         return
     }

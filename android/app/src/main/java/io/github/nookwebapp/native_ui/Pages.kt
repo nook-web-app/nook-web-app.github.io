@@ -54,7 +54,7 @@ fun UserScreen(id: String, fromMenu: Boolean = false) {
             "gone", "blockedMe", "fail" -> {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).vpad(6.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     T(found?.name ?: name, weight = FontWeight.Bold)
-                    T(when (pg.state) { "gone" -> "This account is not available"; "blockedMe" -> "This account blocked you"; else -> "Could not load this profile. Check your connection." }, Fs.md, color = c.muted)
+                    T(when (pg.state) { "gone" -> "This account is not available"; "blockedMe" -> "This account blocked you"; else -> "Couldn't load this profile. Check your connection." }, Fs.md, color = c.muted)
                     if (pg.state == "fail") Pill("Try again", Btn.Ghost) { pg.state = ""; on.loadUser(pg) }
                 }
                 return@Page
@@ -112,7 +112,7 @@ fun UserScreen(id: String, fromMenu: Boolean = false) {
                 "reposts", "likes" -> {
                     val ids = pg.tabIds[tab]
                     if (ids == null && tab !in pg.tabFail) item { Loading() }
-                    else if (ids == null) item { Fail("Could not load this list. Check your connection.") { pg.tabFail.remove(tab); pg.version++; app.scope.launch { on.idsTab(pg, tab) } } }
+                    else if (ids == null) item { Fail("Couldn't load this list. Check your connection.") { pg.tabFail.remove(tab); pg.version++; app.scope.launch { on.idsTab(pg, tab) } } }
                     else {
                         val set = ids.toSet()
                         postList(s.posts.filter { it.remote != null && it.remote in set }.sortedByDescending { it.t }, { if (tab == "reposts") Empty("repost", "No reposts yet.") else Empty("heart", "No likes yet.") })
@@ -146,7 +146,7 @@ fun ZenScreen() {
         if (got != id) { app.store.zen.put("id", got); app.persist(); app.zenVersion++ }
     }
     if (id != null) { UserScreen(id, fromMenu = app.stack.size == 1); return }
-    Page({ Bar("Zenith", { MenuBtn() }) }) { if (failed) Sec("Could not load Zenith") else Loading() }
+    Page({ Bar("Zenith", { MenuBtn() }) }) { if (failed) Sec("Couldn't load Zenith") else Loading() }
 }
 
 // settingsV
@@ -207,7 +207,7 @@ fun SettingsScreen() {
                             (if (rows.isEmpty()) listOf(SheetItem("Add this phone") { app.scope.launch { if (on.passkeyAdd()) { app.say("Saved. You can sign in with it now"); tick++ } } }) else emptyList()) +
                                 rows.map { k ->
                                     SheetItem(if (rows.size > 1) "Remove " + k.optString("name").ifEmpty { "key" } else "Remove", "close", danger = true) {
-                                        app.scope.launch { val r = Sb.delete(Q("passkeys").eq("id", k.optString("id"))); app.say(if (r.ok) "Removed" else "Could not remove it"); if (r.ok) tick++ }
+                                        app.scope.launch { val r = Sb.delete(Q("passkeys").eq("id", k.optString("id"))); app.say(if (r.ok) "Removed" else "Couldn't remove it"); if (r.ok) tick++ }
                                     }
                                 } + SheetItem("Cancel", cancel = true), "Fingerprint")
                     }
@@ -229,7 +229,7 @@ fun SettingsScreen() {
                             if ("recovery" in k.second) {
                                 items.add(SheetItem("Change recovery password", "lock") { app.panels.add(Panel.BackupSetup(true)) })
                                 items.add(SheetItem("Remove recovery password", "close", danger = true) {
-                                    app.confirm("Remove the recovery password?", "Remove") { app.scope.launch { val r = Sb.delete(Q("key_backups").eq("user_id", on.uid ?: "").eq("mode", "recovery")); app.say(if (r.ok) "Recovery password removed" else "Could not remove it"); tick++ } }
+                                    app.confirm("Remove the recovery password?", "Remove") { app.scope.launch { val r = Sb.delete(Q("key_backups").eq("user_id", on.uid ?: "").eq("mode", "recovery")); app.say(if (r.ok) "Recovery password removed" else "Couldn't remove it"); tick++ } }
                                 })
                             } else items.add(SheetItem("Add a recovery password", "lock") { app.panels.add(Panel.BackupSetup(false)) })
                             if ("login" in k.second) items.add(SheetItem("Stop saving", "close", danger = true) {
@@ -445,7 +445,7 @@ fun AccountInfoScreen() {
                                 SheetItem("Log out of this device", "usercut", danger = true) {
                                     app.scope.launch {
                                         val r = Sb.update(Q("devices").eq("id", x.optString("id")), org.json.JSONObject().put("revoked", true))
-                                        app.say(if (r.ok) "Logged out on its next open" else "Could not log it out. Try again")
+                                        app.say(if (r.ok) "It'll log out next time it opens" else "Couldn't log it out, try again")
                                         tick++
                                     }
                                 },

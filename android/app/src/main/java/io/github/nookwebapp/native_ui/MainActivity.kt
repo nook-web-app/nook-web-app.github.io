@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     // the phone asks once whether Nook may show notifications; a yes turns them on
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         Notify.setOn(this, ok)
-        app.say(if (ok) "Phone notifications are on" else "Allow notifications in settings")
+        app.say(if (ok) "Phone notifications are on" else "Turn on notifications in settings")
     }
 
     // the microphone, asked when the first call starts
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         }) }
         app.sharePicture = { p, toCompose -> sharePicture(p, toCompose) }
-        app.sharePictureTo = { p, done -> picture(p) { f -> f?.let { done(it.absolutePath) } ?: app.say("Could not make picture") } }
+        app.sharePictureTo = { p, done -> picture(p) { f -> f?.let { done(it.absolutePath) } ?: app.say("Couldn't make picture") } }
         app.backup = { backup() }
         app.checkUpdate = { manual -> checkUpdate(manual) }
         app.askNotifs = { askNotifs() }
@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                     val pr = getSharedPreferences("callperm", MODE_PRIVATE)
                     if (Sb.isOwner() && !android.provider.Settings.canDrawOverlays(this) && System.currentTimeMillis() - pr.getLong("asked", 0) > 86_400_000L) {
                         pr.edit().putLong("asked", System.currentTimeMillis()).apply()
-                        android.widget.Toast.makeText(this, "Allow display over apps for calls", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(this, "Allow Nook over other apps for calls", android.widget.Toast.LENGTH_LONG).show()
                         startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + packageName)))
                     }
                 }
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         else if (Notify.allowed(this)) { if (!Notify.on(this)) { Notify.setOn(this, true); app.say("Phone notifications are on") } }
         else {
-            app.say("Allow notifications in settings")
+            app.say("Turn on notifications in settings")
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) }
         }
     }
@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/confirmed") == true) {
             setIntent(Intent())
             app.confirmedAt = System.currentTimeMillis()
-            if (app.panels.none { it is Panel.CheckEmail }) app.say(if (Sb.user != null) "Your email is confirmed" else "Email confirmed. Sign in now")
+            if (app.panels.none { it is Panel.CheckEmail }) app.say(if (Sb.user != null) "Your email is confirmed" else "Email confirmed, you can sign in")
             return
         }
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/reset") == true) {
@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
                 Sb.session?.let { x -> Sb.useSession(Session(x.access, x.refresh, 0, x.user)) }
                 app.scope.launch { Sb.token() }
             }
-            else if (data.fragment?.contains("error_code=") == true) app.say("That link did not work")
+            else if (data.fragment?.contains("error_code=") == true) app.say("That link didn't work")
             return
         }
         if (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE) takeShared(i)
@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
                                 if (text.isNotEmpty()) { firstUrl(text)?.let { u -> kotlinx.coroutines.withTimeoutOrNull(4500) { app.on.getPreview(u) } }; app.on.sendDm(t.id, text) }
                                 files.forEach { app.on.sendDm(t.id, "", listOf(it)) }
                                 app.say("Sent to " + t.name)
-                            } catch (e: Exception) { app.say("Could not send") }
+                            } catch (e: Exception) { app.say("Couldn't send") }
                         }
                     }
                 },
@@ -325,7 +325,7 @@ class MainActivity : ComponentActivity() {
     // Share post: the picture of the post goes into a new post, or out to another app
     private fun sharePicture(p: LPost, toCompose: Boolean) {
         picture(p) { f ->
-            if (f == null) { app.say("Could not make picture"); return@picture }
+            if (f == null) { app.say("Couldn't make picture"); return@picture }
             if (toCompose) {
                 val dir = app.store.mediaDir ?: return@picture
                 val keep = File(dir, uid() + ".png").also { f.copyTo(it, true) }
@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
                 app.updBusy = false
                 val rel = r.getOrNull()
                 when {
-                    r.isFailure -> if (manual) app.say("Could not check. Try again")
+                    r.isFailure -> if (manual) app.say("Couldn't check, try again")
                     rel == null -> if (manual) app.say("Up to date")
                     // every update installs by itself when the phone lets Nook install apps (a check made by hand says so while it downloads)
                     Updater.mayInstall(this) -> getUpdate(quiet = !manual)
@@ -371,11 +371,11 @@ class MainActivity : ComponentActivity() {
                 f = runCatching { Updater.download(this) { p -> runOnUiThread { app.updProgress = if (p < 0f) -1f else p * 0.8f } } }.getOrNull()
                 if (f == null && n == 0) Thread.sleep(1500)
             }
-            if (f == null) { runOnUiThread { app.updProgress = null; app.updBusy = false; if (!quiet) app.say("Update download failed") }; return@Thread }
+            if (f == null) { runOnUiThread { app.updProgress = null; app.updBusy = false; if (!quiet) app.say("Couldn't download the update") }; return@Thread }
             runOnUiThread { app.updPhase = "Installing the update"; app.updProgress = 0.8f; creepInstall() }
             // the apk is written into the installer on this thread, not on the screen's, so the bar keeps moving meanwhile
             val ok = runCatching { Updater.install(this, f) }.getOrDefault(false)
-            if (!ok) runOnUiThread { app.updProgress = null; app.updBusy = false; app.say("Allow installs, then tap Update") }
+            if (!ok) runOnUiThread { app.updProgress = null; app.updBusy = false; app.say("Allow installs and tap Update again") }
         }.start()
     }
 
@@ -404,7 +404,7 @@ class MainActivity : ComponentActivity() {
                     File(filesDir, "state.json").takeIf { it.exists() }?.let { z.putNextEntry(ZipEntry("nook.json")); it.inputStream().use { s -> s.copyTo(z) }; z.closeEntry() }
                     app.store.mediaDir?.listFiles()?.forEach { f -> z.putNextEntry(ZipEntry("media/" + f.name)); f.inputStream().use { s -> s.copyTo(z) }; z.closeEntry() }
                 }
-            }.onSuccess { runOnUiThread { send(out, "application/zip") } }.onFailure { runOnUiThread { app.say("Could not make the backup") } }
+            }.onSuccess { runOnUiThread { send(out, "application/zip") } }.onFailure { runOnUiThread { app.say("Couldn't make the backup") } }
         }.start()
     }
 

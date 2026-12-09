@@ -72,7 +72,7 @@ class Mp3(private val out: OutputStream, private val rate: Int, private val chan
             // the encoder takes 32 bit samples: the 16 bit ones are moved up
             for (i in a.indices) { a[i] = a[i] shl 16; b[i] = b[i] shl 16 }
             val got = lame.lame_encode_buffer_int(gf, a, b, n, buf, 0, buf.size)
-            if (got < 0) throw MediaGrab.Fail("Could not make the mp3")
+            if (got < 0) throw MediaGrab.Fail("Couldn't make the mp3")
             if (got > 0) { out.write(buf, 0, got); wrote += got }
             done += n
         }

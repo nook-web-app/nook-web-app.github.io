@@ -158,4 +158,16 @@ class MediaGrabTest {
         // every link found here has a site the command knows
         MediaGrab.commandLinks("/media x.com/a/status/1 www.instagram.com/p/abc")!!.forEach { assertNotNull(MediaGrab.site(it)) }
     }
+
+    @Test fun xFromTheSecondService() {
+        val j = JSONObject("""{"tweetID":"1","user_name":"Ann","user_screen_name":"ann","media_extended":[
+            {"type":"video","url":"https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/a.mp4","thumbnail_url":"https://pbs.twimg.com/a.jpg","duration_millis":12500},
+            {"type":"gif","url":"https://video.twimg.com/tweet_video/b.mp4"},
+            {"type":"image","url":"https://pbs.twimg.com/media/c.jpg"}]}""")
+        val l = MediaGrab.xFromVx(j)
+        assertEquals(listOf("video", "gif", "image"), l.map { it.first.kind })
+        assertEquals(12, l[0].first.dur)
+        assertEquals("https://pbs.twimg.com/media/c.jpg?name=orig", l[2].second.url)
+        assertEquals("Ann (@ann)", l[0].first.title)
+    }
 }

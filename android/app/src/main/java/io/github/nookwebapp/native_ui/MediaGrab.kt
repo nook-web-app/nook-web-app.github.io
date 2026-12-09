@@ -425,20 +425,47 @@ object MediaGrab {
 
     // X has no sizes: the file with the most data is taken (the full size of the video, 4K at 30 where the post has it)
     private fun xResolve(user: String, id: String): List<Pair<Info, Src>> {
-        var why: Fail? = null
-        // 1. the open data service (its files go up to the full size of the video)
-        val a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) }
+        // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
+        fun real(e: Throwable?) = e is Fail && e.message?.contains("no video") == true
+        // 1. the open data service (its files go up to the full size of the video, 18+ posts too); a busy answer is asked again once
+        var a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) }
+        if (a.isFailure && !real(a.exceptionOrNull())) { Thread.sleep(900); a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) } }
         a.getOrNull()?.let { return it }
-        a.exceptionOrNull()?.let { if (it is Fail) why = it }
-        // 2. the embed data of the post
+        // 2. a second open service of the same kind (it also reads 18+ posts)
+        val v = runCatching { xFromVx(JSONObject(get("https://api.vxtwitter.com/$user/status/$id"))) }
+        v.getOrNull()?.let { return it }
+        // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try)
         val b = runCatching { xParse(JSONObject(get("https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)))) }
         b.getOrNull()?.let { return it }
-        // a post that really has nothing to save says so; a service that did not answer says that
-        val f = b.exceptionOrNull()
-        val first = why
-        if (f is Fail && f.message?.contains("X does not show") == true) throw f
-        if (first != null && f is Fail && f.message?.contains("no video") == true) throw first
-        throw (f as? Fail) ?: first ?: Fail("Could not read that post (" + (f?.message ?: "no answer").take(60) + ")")
+        listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
+        val tomb = b.exceptionOrNull()?.message?.contains("X does not show") == true
+        throw Fail(if (tomb) "Could not read this post, try again in a moment (it may be private or deleted)" else "X did not answer, try again in a moment (" + (a.exceptionOrNull()?.message ?: "no answer").take(60) + ")")
+    }
+
+    // the answer of the second open service: media_extended[] { type (image, video, gif), url, thumbnail_url, duration_millis }
+    internal fun xFromVx(j: JSONObject): List<Pair<Info, Src>> {
+        val handle = j.optString("user_screen_name"); val name = j.optString("user_name")
+        if (handle.isEmpty() && j.optString("tweetID").isEmpty()) throw Fail("That post could not be read")
+        val title = if (name.isNotEmpty()) "$name (@$handle)" else "@$handle"
+        val out = ArrayList<Pair<Info, Src>>()
+        val all = j.optJSONArray("media_extended")
+        if (all != null) for (i in 0 until all.length()) {
+            val m = all.optJSONObject(i) ?: continue
+            val u = m.optString("url"); if (!u.startsWith("https://")) continue
+            val thumb = m.optString("thumbnail_url").takeIf { it.startsWith("https://") }
+            when (m.optString("type")) {
+                "image" -> {
+                    val full = if (u.contains("pbs.twimg.com/media/") && !u.contains("name=")) u + (if (u.contains('?')) "&" else "?") + "name=orig" else u
+                    out.add(Info("x", title, "@$handle", u, 0, "image") to Src(full, "image/jpeg", "jpg"))
+                }
+                else -> {
+                    val gif = m.optString("type") == "gif" || u.contains("/tweet_video/")
+                    out.add(Info("x", title, "@$handle", thumb, (m.optLong("duration_millis") / 1000).toInt(), if (gif) "gif" else "video") to Src(u, "video/mp4", "mp4"))
+                }
+            }
+        }
+        if (out.isEmpty()) throw Fail("That post has no video, gif or picture")
+        return out
     }
 
     // ---- YouTube: the extractor of NewPipe; 2K at 60 pictures a second unless a size is typed (the top is 4K at 30), joined with the best sound ----

@@ -25,7 +25,8 @@ class MediaGrabTest {
         assertEquals("https://youtu.be/abcdefghijk", MediaGrab.command("  /MEDIA   https://youtu.be/abcdefghijk  "))
         assertNull(MediaGrab.command("hello /media https://x.com"))
         assertEquals("a", MediaGrab.command("/media a b"))
-        assertEquals(listOf("a", "b"), MediaGrab.commandLinks("/media a b"))
+        // words that are not links are left out
+        assertEquals(emptyList<String>(), MediaGrab.commandLinks("/media a b"))
     }
 
     @Test fun qualities() {
@@ -146,5 +147,15 @@ class MediaGrabTest {
         assertEquals(1, MediaGrab.commandLinks(MediaGrab.normalize("/media/2khttps://youtu.be/jNQXAC9IVRw"))!!.size)
         // an ordinary message is left alone
         assertEquals("look at this https://a.com/xhttps://b.com", MediaGrab.normalize("look at this https://a.com/xhttps://b.com"))
+    }
+
+    @Test fun linksPastedInASentence() {
+        // no "https://", quotes, brackets and a full stop after it
+        assertEquals(listOf("https://x.com/a/status/1", "https://vm.tiktok.com/ZS1/", "https://youtu.be/jNQXAC9IVRw"),
+            MediaGrab.commandLinks("/media x.com/a/status/1, (https://vm.tiktok.com/ZS1/) \"https://youtu.be/jNQXAC9IVRw\"."))
+        // a bracket that belongs to the link stays
+        assertEquals(listOf("https://en.wikipedia.org/wiki/Cat_(film)"), MediaGrab.commandLinks("/media https://en.wikipedia.org/wiki/Cat_(film)"))
+        // every link found here has a site the command knows
+        MediaGrab.commandLinks("/media x.com/a/status/1 www.instagram.com/p/abc")!!.forEach { assertNotNull(MediaGrab.site(it)) }
     }
 }

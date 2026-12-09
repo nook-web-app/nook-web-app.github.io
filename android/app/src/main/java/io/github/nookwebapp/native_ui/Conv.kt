@@ -330,7 +330,15 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                 // every link is read at the same time; the cards come in the order the links were pasted (the command shows on the first card only)
                                 // (at most 4 at a time, so a long list is not refused by the sites for asking too much at once)
                                 val gate = kotlinx.coroutines.sync.Semaphore(4)
-                                val done = links.map { link -> async { gate.acquire(); try { runCatching { MediaGrab.resolveAll(link, if (audio || MediaGrab.site(link) == "youtube") qtext else "") } } finally { gate.release() } } }.awaitAll()
+                                suspend fun ask(link: String) = MediaGrab.resolveAll(link, if (audio || MediaGrab.site(link) == "youtube") qtext else "").also { if (it.isEmpty()) throw MediaGrab.Fail("Nothing to save in that link") }
+                                val done = links.map { link -> async { gate.acquire(); try { runCatching { ask(link) } } finally { gate.release() } } }.awaitAll().toMutableList()
+                                // a link that failed is often only a busy site: it is asked again, one at a time, after a pause
+                                for (round in 1..2) {
+                                    val again = done.indices.filter { done[it].isFailure && done[it].exceptionOrNull()?.message?.contains("private") != true }
+                                    if (again.isEmpty()) break
+                                    kotlinx.coroutines.delay(1500L * round)
+                                    for (i in again) done[i] = runCatching { ask(links[i]) }
+                                }
                                 val t0 = Clock.now(); var k = 0; var failed: Throwable? = null; var failN = 0
                                 val cmdText = (if (audio) "/audio " else "/media " + (if (links.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + (if (folder.isNotEmpty()) "/folder/$folder " else "") + links.joinToString(" ")
                                 done.forEachIndexed { li, r ->
@@ -347,8 +355,11 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                         chat.msgs.add(m); k++
                                     }
                                 }
-                                if (k > 0) app.persist() else setText(typed)
-                                failed?.let { e -> app.say((if (failN > 1) "$failN links failed. " else "") + (if (e is MediaGrab.Fail) e.message ?: "Could not get it" else "Could not get it (" + (e.message ?: e.javaClass.simpleName).lineSequence().first().take(80) + ")")) }
+                                if (k > 0) app.persist()
+                                // the links that still failed go back in the box with the same command, so a tap on send tries them again
+                                val left = links.filterIndexed { i, _ -> done[i].isFailure }
+                                if (k == 0) setText(typed) else if (left.isNotEmpty()) setText(cmdText.substringBefore("http").trimEnd() + " " + left.joinToString(" "))
+                                failed?.let { e -> app.say((if (failN > 1) "$failN links failed, they are back in the box. " else if (k > 0) "1 link failed, it is back in the box. " else "") + (if (e is MediaGrab.Fail) e.message ?: "Could not get it" else "Could not get it (" + (e.message ?: e.javaClass.simpleName).lineSequence().first().take(80) + ")")) }
                             }
                         }
                     }

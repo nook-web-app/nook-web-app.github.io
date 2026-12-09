@@ -73,10 +73,27 @@ object MediaGrab {
         val rest = CMD.find(text.trim())?.groupValues?.get(2) ?: AUD.find(text.trim())?.groupValues?.get(1) ?: return null
         // only the links are kept: the words a share button adds ("This post is shared via TikTok Lite...") and the advert link of TikTok Lite are left out
         return rest.trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }
+            .map { cleanLink(it) }
             .filter { it.startsWith("http", true) || (it.contains('.') && it.contains('/')) }
-            .map { it.trimEnd('.', ',', ';', '!', '?') }
+            // a link typed without "https://" (x.com/..., vm.tiktok.com/...) is read as one
+            .map { if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://" + it.removePrefix("//") }
             .filter { !ADVERT.containsMatchIn(it) }
             .distinctBy { linkKey(it) }.take(60)
+    }
+    // the marks a link picks up when it is pasted inside a sentence: quotes or brackets around it, a full stop or a comma after it
+    // (a closing bracket stays when the link has its own opening one, as some pages do)
+    private fun cleanLink(w: String): String {
+        var s = w.trimStart('(', '[', '<', '"', '\'', '\u201C', '\u2018')
+        while (s.isNotEmpty()) {
+            val c = s.last()
+            s = when {
+                c in ".,;:!?\"'>\u201D\u2019" -> s.dropLast(1)
+                c == ')' && !s.contains('(') -> s.dropLast(1)
+                c == ']' && !s.contains('[') -> s.dropLast(1)
+                else -> return s
+            }
+        }
+        return s
     }
     // the same post whatever way its link was written (twitter.com or x.com, with or without "www.", a share code or a slash at the end):
     // a link pasted twice in one command gives its cards once, and a file already saved is known again
@@ -174,7 +191,7 @@ object MediaGrab {
     // the size of the file (or of both pieces) and the picture of the card: the first frame of a video (a picture is shrunk), so no
     // link is left without a preview, even when the site gives none or its picture cannot be loaded later
     private suspend fun finish(info: Info, src: Src, q: String = ""): Item = kotlinx.coroutines.coroutineScope {
-        val size = async { sizeFor(info, src) }
+        val size = async { runCatching { sizeFor(info, src) }.getOrDefault(0L) }
         val own = info.thumb?.takeIf { info.site == "youtube" }
         // the picture a mirror gives for an Instagram video has a play button drawn in it: it is not used
         val dur = IntArray(1)
@@ -554,12 +571,21 @@ object MediaGrab {
     }
 
     // ---- TikTok: the open service tikwm hands out the file (no mark) of a video, or the pictures of a slideshow ----
+    private val ttGate = Any()
+    @Volatile private var ttLast = 0L
+    private fun ttAsk(url: String): JSONObject {
+        synchronized(ttGate) {
+            val wait = ttLast + 1150 - System.currentTimeMillis()
+            if (wait > 0) Thread.sleep(wait)
+            try { return JSONObject(get("https://www.tikwm.com/api/?hd=1&url=" + java.net.URLEncoder.encode(url, "UTF-8"), ua = DESKTOP)) } finally { ttLast = System.currentTimeMillis() }
+        }
+    }
     private fun ttResolve(url: String): List<Pair<Info, Src>> {
         var why = "no answer"
-        for (attempt in 0 until 3) {
+        for (attempt in 0 until 5) {
             try {
-                val j = JSONObject(get("https://www.tikwm.com/api/?hd=1&url=" + java.net.URLEncoder.encode(url, "UTF-8"), ua = DESKTOP))
-                if (j.optInt("code") != 0) { why = j.optString("msg").take(60).ifEmpty { "no answer" }; if (why.contains("limit", true)) { Thread.sleep(1300); continue } else break }
+                val j = ttAsk(url)
+                if (j.optInt("code") != 0) { why = j.optString("msg").take(60).ifEmpty { "no answer" }; if (why.contains("limit", true)) { Thread.sleep(1500L * (attempt + 1)); continue } else break }
                 val d = j.optJSONObject("data") ?: break
                 fun abs(u: String) = if (u.startsWith("//")) "https:$u" else if (u.startsWith("/")) "https://www.tikwm.com$u" else u
                 val who = d.optJSONObject("author")?.let { a -> a.optString("unique_id").takeIf { it.isNotEmpty() } ?: a.optString("nickname") }.orEmpty()
@@ -575,7 +601,7 @@ object MediaGrab {
                 val file = abs(d.optString("hdplay").ifEmpty { d.optString("play") }).takeIf { it.startsWith("https://") } ?: throw Fail("That TikTok has no video")
                 val size = d.optLong("hd_size").takeIf { it > 0 && d.optString("hdplay").isNotEmpty() } ?: d.optLong("size")
                 return listOf(Info("tiktok", title, author, cover, d.optInt("duration"), "video") to ttSrc(file, "video/mp4", "mp4", size))
-            } catch (e: Fail) { throw e } catch (e: Exception) { why = e.javaClass.simpleName }
+            } catch (e: Fail) { throw e } catch (e: Exception) { why = e.javaClass.simpleName; Thread.sleep(800L * (attempt + 1)) }
         }
         throw Fail("Could not read this TikTok ($why)")
     }

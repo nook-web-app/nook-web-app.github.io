@@ -238,7 +238,7 @@ fun Online.unlockSheet() {
     val id = uid ?: return
     app.scope.launch {
         val r = Sb.get(Q("key_backups").select("mode").eq("user_id", id))
-        if (!r.ok) { app.say("Could not load your backup. Check your connection and try again"); return@launch }
+        if (!r.ok) { app.say("Could not load your backup"); return@launch }
         val has = { m: String -> r.rows.any { it.optString("mode") == m } }
         val items = ArrayList<SheetItem>()
         items.add(SheetItem("Approve on my other phone", "userswap") { app.panels.add(Panel.WaitApproval) })
@@ -300,7 +300,7 @@ suspend fun Online.stopSaving() {
     val id = uid ?: return
     val a = Sb.delete(Q("key_backups").eq("user_id", id).eq("mode", "login"))
     val b = Sb.upsert("key_backups", JSONObject().put("user_id", id).put("mode", "off").put("salt", "x").put("iv", "x").put("ct", "x").put("iters", 100000).put("pub", JSONObject.NULL), "user_id,mode")
-    app.say(if (!a.ok || !b.ok) "Could not do that" else "Stopped saving with your login password")
+    app.say(if (!a.ok || !b.ok) "Could not do that" else "Stopped saving with password")
 }
 
 // the state the Settings row shows: "off", "locked" or "on", and which copies there are
@@ -337,7 +337,7 @@ suspend fun Online.waitForApproval(show: (String) -> Unit, say: (String) -> Unit
             val key = Crypto.shared(eph.priv, Crypto.pubFromB64(row.getString("sender_pub")))
             val k = Crypto.fromJwk(JSONObject(String(Crypto.open(key, Crypto.unb64(row.getString("iv")), Crypto.unb64(row.getString("ct"))))))
             val me = Sb.get(Q("accounts").select("public_key").eq("id", id)).one
-            if (me?.optStr("public_key") != k.pubB64) { say("That key does not match this account. Try again"); return }
+            if (me?.optStr("public_key") != k.pubB64) { say("Wrong key for this account"); return }
             saveLocalKeys(id, k)
             Sb.delete(Q("key_links").eq("id", linkId))
             dm.locked = false
@@ -345,8 +345,8 @@ suspend fun Online.waitForApproval(show: (String) -> Unit, say: (String) -> Unit
             delay(500); restart()
             return
         }
-        if (!stopped()) say("Nobody answered. Close this and try again")
-    } catch (e: Exception) { say("Something went wrong. Close this and try again") }
+        if (!stopped()) say("No answer. Try again")
+    } catch (e: Exception) { say("Something went wrong. Try again") }
     finally { if (stopped()) linkId?.let { l -> app.scope.launch { Sb.delete(Q("key_links").eq("id", l)) } } }
 }
 
@@ -662,7 +662,7 @@ fun Online.deleteDm(m: DmMsg, other: String) {
     app.foldOut(dm.live?.rows, m) { m.leaving = it }
     app.scope.launch {
         val r = Sb.delete(Q("messages").eq("id", id), select = "id")
-        if (!r.ok || r.rows.isEmpty()) { app.say(if (!r.ok) "Could not delete that message. " + plainErr(r.error?.message, "Try again") else "Could not delete that message"); dm.live?.let { if (it.id == other) refreshLive(it, full = true) }; return@launch }
+        if (!r.ok || r.rows.isEmpty()) { app.say(if (!r.ok) "Could not delete. Try again" else "Could not delete that message"); dm.live?.let { if (it.id == other) refreshLive(it, full = true) }; return@launch }
         threadDrop(other, id); inboxDrop(other, id)
         if (paths.isNotEmpty()) Sb.remove("dm-media", paths)
     }
@@ -790,7 +790,7 @@ suspend fun Online.doSendDm(l: LiveDm, text: String, srcs: List<String>): Boolea
     } catch (e: Exception) {
         if (srcs.isEmpty()) findSent(l.id, me, text)?.let { landed(l, tmp, it, text); return true }
         l.rows.remove(tmp)
-        app.say("Could not send. " + plainErr(e.message, "Try again"))
+        app.say("Could not send. Try again")
         l.locked = dmLockText(l.id) ?: l.locked
         false
     }
@@ -1157,7 +1157,7 @@ fun Online.sharePost(p: LPost) {
                     val me = uid
                     when {
                         p.ai && !t.note -> try { val pu = zenPfpUrl(); sendDm(t.id, ZPOST + JSONObject().put("x", p.text).put("t", p.t).apply { if (pu != null) put("a", pu) }); app.say("Sent to " + t.name) } catch (e: Exception) { app.say("Could not send") }
-                        p.remote != null && !t.note -> try { sendDm(t.id, RPOST + JSONObject().put("id", p.remote).put("u", p.ra?.id ?: me)); countShare(p); app.say("Sent to " + t.name) } catch (e: Exception) { app.say("Could not send. " + plainErr(e.message, "Try again")) }
+                        p.remote != null && !t.note -> try { sendDm(t.id, RPOST + JSONObject().put("id", p.remote).put("u", p.ra?.id ?: me)); countShare(p); app.say("Sent to " + t.name) } catch (e: Exception) { app.say("Could not send. Try again") }
                         t.note -> {
                             val chat = s.chats.firstOrNull { it.id == t.id } ?: return@launch
                             val m = when {

@@ -99,26 +99,26 @@ async function takeHashLogin() {
   // the link of an email change was opened: the change is done (the login server finished it before coming here)
   if (p.get("type") === "email_change") {
     try { localStorage.removeItem("nook-pending-email"); } catch (e) {}
-    setTimeout(() => { try { toast(sbUser ? "Your email is changed. Sign in with the new one from now on" : "Your email is changed. Sign in with the new one"); } catch (e) {} }, 1500);
+    setTimeout(() => { try { toast("Email changed. Use it to sign in"); } catch (e) {} }, 1500);
     return;
   }
   // the link of a "Confirm your email" email sent before /confirmed/ existed: the login in it is not used, the person signs in
-  if (p.get("type") === "signup") { setTimeout(() => { try { toast("Your email is confirmed. Sign in to finish"); } catch (e) {} }, 1200); return; }
+  if (p.get("type") === "signup") { setTimeout(() => { try { toast("Email confirmed. Sign in now"); } catch (e) {} }, 1200); return; }
   if (p.get("type") !== "recovery" || !p.get("access_token") || !p.get("refresh_token")) return;
   // fail closed: the link has to carry the nonce made when the reset was asked for on this phone
   if (!mine || !rn || rn.length !== mine.length || (() => { let d = 0; for (let i = 0; i < rn.length; i++) d |= rn.charCodeAt(i) ^ mine.charCodeAt(i); return d !== 0; })()) {
-    setTimeout(() => { try { toast("That reset link was asked for on another device or in the app, so it only works there. Open it there, or ask for a new link here"); } catch (e) {} }, 800);
+    setTimeout(() => { try { toast("Open that link on the other device"); } catch (e) {} }, 800);
     return;
   }
-  if (!sb) { setTimeout(() => { try { toast("Could not check the reset link. Check your connection, or ask for a new link"); } catch (e) {} }, 1500); return; }
+  if (!sb) { setTimeout(() => { try { toast("Could not check the link"); } catch (e) {} }, 1500); return; }
   // the token must at least be a live one issued by this project for a signed in user; the server checks the rest
   let claims = null;
   try { claims = JSON.parse(decodeURIComponent(escape(atob(p.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))))); } catch (e) {}
-  if (!claims || claims.iss !== SB_URL + "/auth/v1" || claims.role !== "authenticated" || !claims.sub || !(claims.exp * 1000 > Date.now() - 300000)) { setTimeout(() => { try { toast("That reset link is not valid. Ask for a new one"); } catch (e) {} }, 1500); return; }
+  if (!claims || claims.iss !== SB_URL + "/auth/v1" || claims.role !== "authenticated" || !claims.sub || !(claims.exp * 1000 > Date.now() - 300000)) { setTimeout(() => { try { toast("That link expired. Get a new one"); } catch (e) {} }, 1500); return; }
   const { error } = await sb.auth.setSession({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token") });
   // the reset is remembered until a new password is saved, so closing the page half way opens the new password screen again (not a plain sign in)
   if (!error) { RECOVERY = true; try { localStorage.removeItem("nook-reset-asked"); localStorage.removeItem("nook-reset-nonce"); localStorage.setItem("nook-reset-open", String(Date.now())); } catch (e) {} }
-  else setTimeout(() => { try { toast("Could not check the reset link. Check your connection, or ask for a new link"); } catch (e) {} }, 1500);
+  else setTimeout(() => { try { toast("Could not check the link"); } catch (e) {} }, 1500);
 }
 let sbUser = null;
 // the owner is told by the account, not only the email: the server keeps it by id too, so changing the email keeps the rights
@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.57";
+const APP_VERSION = "3.49.58";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1702,7 +1702,7 @@ async function sharePost(p) {
     { icon: "edit", label: "Post", fn: async () => { const b = await pic(); if (b) openCompose({ files: [new File([b], "nook-post.png", { type: "image/png" })] }); } },
     ...(targets.length ? [{ icon: "chat", label: "Message", fn: () => chooseTarget(targets, async t => {
       if (p.ai && t.kind === "user") { try { const pu = await zenPfpUrl(); await sendDm(t.id, ZPOST + JSON.stringify({ x: p.text, t: p.t, ...(pu ? { a: pu } : {}) }), [], []); toast("Sent to " + t.name); } catch (e) { toast("Could not send"); } return; }
-      if (p.remote && t.kind === "user") { try { await sendDm(t.id, RPOST + JSON.stringify({ id: p.remote, u: p.ra ? p.ra.id : sbUser.id }), [], []); countShare(p); toast("Sent to " + t.name); } catch (e) { toast("Could not send. " + plainErr(e, "Try again")); } return; }
+      if (p.remote && t.kind === "user") { try { await sendDm(t.id, RPOST + JSON.stringify({ id: p.remote, u: p.ra ? p.ra.id : sbUser.id }), [], []); countShare(p); toast("Sent to " + t.name); } catch (e) { toast("Could not send. Try again"); } return; }
       if (t.kind === "note") {
         // a post goes into notes as the post itself, the way it goes to a person, not as a picture of it
         const chat = S.chats.find(x => x.id === t.id);
@@ -1846,7 +1846,7 @@ function postSheet(p) {
 }
 // an archived post is only seen by me (Settings, Archived posts); it leaves the feeds and the profile until it is brought back
 async function archivePost(p) {
-  if (!sbUser || !p.remote) { toast("Wait for the post to finish uploading"); return; }
+  if (!sbUser || !p.remote) { toast("Wait for the post to upload"); return; }
   const { error } = await sb.from("posts").update({ archived_at: new Date().toISOString() }).eq("id", p.remote);
   if (error) { toast("Could not archive the post"); return; }
   if (p.pinned) sb.from("accounts").update({ pinned_post_id: null }).eq("id", sbUser.id).then(() => {});
@@ -1895,7 +1895,7 @@ function archivedV() {
   }).catch(() => failBox(list, "Could not load archived posts.", () => render()));
 }
 async function togglePin(p) {
-  if (!sbUser || !p.remote) { toast("Wait for the post to finish uploading"); return; }
+  if (!sbUser || !p.remote) { toast("Wait for the post to upload"); return; }
   const was = !!p.pinned;
   const { error } = await sb.from("accounts").update({ pinned_post_id: was ? null : p.remote }).eq("id", sbUser.id);
   if (error) { toast("Could not " + (was ? "unpin" : "pin") + " the post"); return; }
@@ -1962,7 +1962,7 @@ async function deleteRemote(items) {
   if (uniq.length) sb.storage.from("media").remove(uniq).then(() => {}, () => {});
 }
 function serverDelete(items) {
-  deleteRemote(items).catch(e => toast("Could not delete on the server yet. " + plainErr(e, "It will be tried again")));
+  deleteRemote(items).catch(e => toast("Delete will finish when online"));
 }
 // true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
 async function syncEdit(ed, text, origin, now) {
@@ -1971,12 +1971,12 @@ async function syncEdit(ed, text, origin, now) {
   const added = now.filter(src => !origin.includes(src));
   let up = [];
   try { up = added.length ? await uploadMedia(added) : []; } catch (e) { up = null; }
-  if (!up) { toast("Could not upload the photo. The edit was not saved"); return false; }
+  if (!up) { toast("Upload failed, edit not saved"); return false; }
   const all = kept.concat(up);
   const { error } = await sb.from("posts").update({ body: text, media_url: all.length ? JSON.stringify(all) : null }).eq("id", ed.remote);
   if (error) {
     if (up.length) sb.storage.from("media").remove(up.map(u => storagePath(u, "media")).filter(Boolean)).then(() => {}, () => {});
-    toast(/rate_limited/.test(error.message || "") ? "Wait a few seconds before editing again. The edit was not saved" : "The edit was not saved. " + plainErr(error, "Try again"));
+    toast(/rate_limited/.test(error.message || "") ? "Wait a few seconds to edit again" : "Edit not saved. Try again");
     return false;
   }
   const dropped = (ed.media || []).filter(u => !all.includes(u)).map(u => storagePath(u, "media")).filter(Boolean);
@@ -2203,7 +2203,7 @@ function convV(c) {
     if (m.ai) swipeReply(row, () => fillReply("@zenith "));
     const url = firstUrl(m.text);
     if (m.imgs && m.imgs.length) row.append(imgGrid(m.imgs, when(m)));
-    if (m.rpost) { const rc = rCard(m.rpost.id, false, m.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(m.rpost.id).catch(() => toast("Could not open that post. Check your connection")); }); row.append(rc); }
+    if (m.rpost) { const rc = rCard(m.rpost.id, false, m.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(m.rpost.id).catch(() => toast("Could not open that post")); }); row.append(rc); }
     if (m.zpost) { const zc = zCard(m.zpost); zc.addEventListener("click", e => { e.stopPropagation(); viewZPost(m.zpost); }); row.append(zc); }
     if (url) row.append(linkCard(url, true));
     if (m.text) row.append(h("div", { class: "bub" }, rich(m.text)));
@@ -2436,7 +2436,7 @@ async function downloadBackup() {
   backupBusy = true;
   backupSkipped = 0;
   try { await downloadBackupNow(); }
-  catch (e) { toast("Could not prepare the backup. " + plainErr(e, "Try again")); }
+  catch (e) { toast("Backup failed. Try again"); }
   finally { backupBusy = false; }
 }
 async function downloadBackupNow() {
@@ -2578,7 +2578,7 @@ async function restoreBackup(file) {
     }
     persist(); render();
     toast("Restored " + n + " items");
-  } catch (e) { try { S = JSON.parse(before); } catch (x) {} toast("Could not read that file. Nothing was changed"); }
+  } catch (e) { try { S = JSON.parse(before); } catch (x) {} toast("Could not read that file"); }
 }
 const fmtSize = b => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB");
 function mediaBytes() {
@@ -3178,7 +3178,7 @@ function settingsV() {
     if (hasLogin) items.push({ icon: "close", label: "Stop saving", danger: true, fn: () => confirmSheet("Stop saving your message key? Signing in on a new phone will not open your messages by itself anymore.", "Stop saving", async () => {
       const a = await sb.from("key_backups").delete().eq("user_id", sbUser.id).eq("mode", "login");
       const b = await sb.from("key_backups").upsert({ user_id: sbUser.id, mode: "off", salt: "x", iv: "x", ct: "x", iters: 100000, pub: null }, { onConflict: "user_id,mode" });
-      toast(a.error || b.error ? "Could not do that" : "Stopped saving with your login password");
+      toast(a.error || b.error ? "Could not do that" : "Stopped saving with password");
       render();
     }) });
     else items.push({ icon: "check", label: "Start saving", fn: () => loginBackupModal() });
@@ -3381,7 +3381,7 @@ async function clipboardPics() {
     }
     if (!files.length) toast("No copied photo found");
     return files;
-  } catch (e) { toast("Could not paste. Allow paste and try again"); return []; }
+  } catch (e) { toast("Allow paste and try again"); return []; }
 }
 function pickBtn(icon, label, camera, onFiles, multi, onPaste) {
   const inp = h("input", { type: "file", accept: "image/*", class: "vh", multiple: !camera && multi ? true : null, "aria-label": label });
@@ -3569,7 +3569,7 @@ async function cropGif(f, o) {
   if (!r) return null;
   const k = Math.min(1, (o.round ? 256 : 360) / Math.max(o.w, o.h));
   const W = Math.max(2, Math.round(o.w * k)), H = Math.max(2, Math.round(o.h * k));
-  if (f.size > 12582912) { toast("That GIF is too big to crop (over 12 MB)"); return null; }
+  if (f.size > 12582912) { toast("GIF too big to crop (12 MB max)"); return null; }
   toast("Cropping your GIF...");
   let dec = null;
   try {
@@ -3621,7 +3621,7 @@ async function addMedia(files, arr, jobs, max, redraw) {
     jobs.splice(jobs.indexOf(job), 1);
     redraw();
   }
-  if (bad) toast(bad === 1 ? (/video/i.test(why) ? "Videos are not supported" : "That file is not a photo we can read") : "Could not add " + bad + " files");
+  if (bad) toast(bad === 1 ? (/video/i.test(why) ? "Videos are not supported" : "Can't read that photo") : "Could not add " + bad + " files");
 }
 
 const byT = (x, y) => y.t - x.t;
@@ -4299,7 +4299,7 @@ function userV(cur) {
       : await sb.from("mutes").delete().eq("muter_id", sbUser.id).eq("muted_id", cur.id);
     if (error && !(on && error.code === "23505")) { toast("Could not update mute"); return; }
     st.muted = on; saveState();
-    toast(on ? "Muted. Their posts are hidden from your feed" : "Unmuted");
+    toast(on ? "Muted. Their posts are hidden" : "Unmuted");
     loadFeed().catch(() => {});
   };
   moreBtn.onclick = () => {
@@ -4430,7 +4430,7 @@ async function pushPostNow(np, par, hasImgs, quiet) {
     // photos already stored by an earlier try (lost reply) are used again, so a retry leaves no second copy behind
     urls = np.upUrls || await uploadMedia(np.imgs);
     if (urls) np.upUrls = urls;
-    if (!urls) { if (!quiet) toast("Could not upload the photo. It will be sent again when the connection is back"); return; }
+    if (!urls) { if (!quiet) toast("Photo will send when online"); return; }
     row.media_url = JSON.stringify(urls);
   }
   if (par) row.parent_id = par.remote;
@@ -4456,7 +4456,7 @@ async function pushPostNow(np, par, hasImgs, quiet) {
       if (!quiet) postLockedSheet();
       return;
     }
-    if (!quiet) toast("Could not send that post yet. It will be sent again when the connection is back");
+    if (!quiet) toast("Post will send when online");
   }
 }
 const BANNED_WORDS = ["nigger", "nigga", "n1gga", "n1gger", "nigg4", "nigg3r", "n1gg4", "n1gg3r"];
@@ -4469,7 +4469,7 @@ function openCompose(o) {
   o = o || {};
   if (sbUser && lockLeft()) { postLockedSheet(); return; }
   const parent = o.parent ? byId(o.parent) : null;
-  if (parent && !parent.remote && !parent.ai && !parent.ra && !zenThread(parent)) { toast("Wait for the post to finish uploading"); return; }
+  if (parent && !parent.remote && !parent.ai && !parent.ra && !zenThread(parent)) { toast("Wait for the post to upload"); return; }
   const ed = o.edit ? byId(o.edit) : null;
   let imgs = ed ? ed.imgs.slice() : [];
   const jobs = [];
@@ -4742,9 +4742,9 @@ function editProfile() {
       const newHandle = handle.value.trim().toLowerCase();
       const handleChanged = newHandle !== pr.handle;
       if (handleChanged) {
-        if (lockDays) { toast("You can change your handle again in " + lockDays + (lockDays === 1 ? " day" : " days")); return; }
+        if (lockDays) { toast("Handle locked for " + lockDays + (lockDays === 1 ? " more day" : " more days")); return; }
         if (!newHandle) { toast("Your handle can not be empty"); return; }
-        if (!/^[a-z0-9._]{1,15}$/.test(newHandle)) { toast("Handle: letters, numbers, dots or underscores, up to 15"); return; }
+        if (!/^[a-z0-9._]{1,15}$/.test(newHandle)) { toast("Handle: a-z, 0-9, . or _ (15 max)"); return; }
       }
       m.act.disabled = true;
       try {
@@ -4764,19 +4764,19 @@ function editProfile() {
           const uid0 = sbUser.id;
           // the editor only closes when the server took the change; otherwise it stays open with what was typed
           const { error: ue } = await sb.from("accounts").update({ bio: pr.bio, display_name: pr.name, banner_theme: pr.bannerTheme }).eq("id", uid0);
-          if (ue) { Object.assign(pr, was); toast("Could not save your profile. " + plainErr(ue, "Try again")); return; }
+          if (ue) { Object.assign(pr, was); toast(plainErr(ue, "Could not save your profile")); return; }
           // a picture already saved on the server (same as the last saved one) is not sent again
           const avSrc = pr.avatar;
           if (avSrc === was.avatar && pr.avSynced === avSrc) { /* unchanged and already saved */ } else avatarValue(pr.avatar).then(async small => {
             if (small === undefined) { toast("Could not upload profile photo"); return; }
             const oldAv = await oldFileOf(uid0, "avatar");
-            if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("The new picture was not saved. " + plainErr(error, "Try again later")); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
+            if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("New photo not saved. Try again"); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
           });
           const src = pr.banner;
           if (src === was.banner && pr.bnSynced === src) { /* unchanged and already saved */ } else bannerUrl(src).then(async url => {
             if (url === undefined) { toast("Could not upload banner"); return; }
             const oldBn = await oldFileOf(uid0, "banner");
-            sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("The new banner was not saved. " + plainErr(error, "Try again later")); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
+            sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("New banner not saved. Try again"); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
             if (url && pr.banner === src && url !== src) { pr.banner = url; persist(); }
           });
         }
@@ -4853,7 +4853,7 @@ function changePassV() {
       await takeSession(pr);
       kr = await loginBackup(nw, { reseal: true });
     },
-    done: () => kr === "fail" ? "Password changed. Your message key could not be saved with it" : "Password changed"
+    done: () => kr === "fail" ? "Password changed, key not saved" : "Password changed"
   }]);
 }
 function changeEmailV() {
@@ -5257,7 +5257,7 @@ function recoverModal(prefill) {
         const r = await callFn("totp", { action: "reset", ident: id, code: code.value.replace(/\s+/g, ""), redirectTo: location.origin + location.pathname + (rn ? "?rn=" + rn : "") });
         if (!r.ok) { msg.textContent = "Could not send the link. Try again later."; return; }
         close();
-        toast("If that account exists, a reset link is on its way. Open it on this device");
+        toast("Reset link sent. Open it here");
       } catch (e) { msg.textContent = "Could not reach the server. Try again later."; }
       finally { m.act.disabled = false; }
     }
@@ -5287,7 +5287,7 @@ function recoverCodeModal(prefill) {
         const r = await callFn("totp", { action: "recover", ident: ident.value.trim(), code: c, password: pw.value });
         if (!r.ok) { msg.textContent = failText(r, "Could not reset the password"); return; }
         close();
-        toast("Password changed. Sign in with it now.");
+        toast("Password changed. Sign in now");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5317,7 +5317,7 @@ function secureModal() {
         await takeSession(pr);
         const kr = await loginBackup(nw, { reseal: true });
         close();
-        toast(kr === "fail" ? "Password changed and other devices signed out. Your message key could not be saved with it" : "Password changed. Every other device is signed out");
+        toast(kr === "fail" ? "Password changed, key not saved" : "Changed. Other devices signed out");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5349,7 +5349,7 @@ function newPasswordModal() {
         try { localStorage.removeItem("nook-reset-open"); } catch (e) {}
         const kr = await loginBackup(pw.value, { reseal: true });
         close();
-        toast(kr === "fail" ? "Password changed. Your message key could not be saved with it" : "Password changed");
+        toast(kr === "fail" ? "Password changed, key not saved" : "Password changed");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5574,7 +5574,7 @@ async function switchAccountNow(id) {
   if (!(await enterAccount(target))) {
     pushSync().catch(() => {});
     if (enterFail === "offline") { toast("No connection. Try again"); return; }
-    if (enterFail === "busy") { toast("Too many tries. Try again in a few minutes"); return; }
+    if (enterFail === "busy") { toast("Too many tries. Wait a few minutes"); return; }
     toast("Sign in again to use that account");
     addAccountModal();
   }
@@ -5655,14 +5655,14 @@ function newAccountModal() {
         const sr = await callFn("signin", { action: "signup", email: e, password: p, username: u, display_name: n }).catch(() => null);
         if (!sr) { say("Could not reach Nook. Check your connection"); return; }
         if (!sr.ok) { say(sr.body.error === "signup_failed" ? authMsg({ code: sr.body.code, message: sr.body.message, status: sr.body.status }) : signinMsg(sr)); return; }
-        if (!sr.body.session) { close(); toast("Check " + e + " and tap the link. Then add the account with Add account"); return; }
+        if (!sr.body.session) { close(); toast("Tap the link in your email"); return; }
         // a separate connection, so the account that is open keeps its own login
         const tmp = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
         const { data: sd, error: se } = await tmp.auth.setSession({ access_token: sr.body.session.access_token, refresh_token: sr.body.session.refresh_token });
         if (se || !sd.user) { say("Could not set it up. Try again"); return; }
         const id = sd.user.id;
         const ins = await tmp.from("accounts").insert({ id, username: u, display_name: n });
-        if (ins.error) { say(ins.error.code === "23505" ? "That username is taken" : "Could not save the account. " + plainErr(ins.error, "Try again")); return; }
+        if (ins.error) { say(ins.error.code === "23505" ? "That username is taken" : plainErr(ins.error, "Could not save the account")); return; }
         // its message key is made now and saved locked with the password, like for any new account
         let keyFail = false;
         try {
@@ -5678,7 +5678,7 @@ function newAccountModal() {
         linkSavedAccounts(id, sr.body.session.access_token).catch(() => {});
         close();
         // the key is made again the first time this account is opened, so this is only a heads up
-        toast(keyFail ? "Account created. Its message key is set up when you open it" : "Account created");
+        toast(keyFail ? "Account created" : "Account created");
         setTimeout(openAccounts, 350);
       } catch (x) { say("Something went wrong. Try again"); } finally { go1.disabled = false; }
   };
@@ -6398,9 +6398,9 @@ function failText(r, fallback) {
 // any thrown error turned into a line that makes sense to a person
 function plainErr(e, fallback) {
   const m = String((e && e.message) || e || "");
-  if (/failed to fetch|networkerror|load failed|network request|abort|timed out|timeout/i.test(m)) return "No connection. Check it and try again";
+  if (/failed to fetch|networkerror|load failed|network request|abort|timed out|timeout/i.test(m)) return "No connection. Try again";
   if (/row-level security|permission denied/i.test(m)) return "That is not allowed right now";
-  if (/rate_limited/i.test(m)) return "Too many changes. Wait a minute and try again";
+  if (/rate_limited/i.test(m)) return "Too many changes. Wait a minute";
   if (/post_locked/i.test(m)) return "Posting is paused for now";
   if (/need to open nook/i.test(m)) return "They have not opened messages yet";
   if (/message_too_long/i.test(m)) return "That message is too long";
@@ -6488,7 +6488,7 @@ async function passkeyAdd() {
   // a new key opens the account without the password, so the second step comes first
   const r = await withCode("passkey", { action: "reg-start" });
   if (!r) return false;
-  if (!r.ok) { toast(r.body && r.body.error === "too_many" ? "You can save up to 5 keys. Remove one first" : "Could not start. Try again"); return false; }
+  if (!r.ok) { toast(r.body && r.body.error === "too_many" ? "5 keys max. Remove one first" : "Could not start. Try again"); return false; }
   const o = r.body;
   let cred = null;
   try {
@@ -6895,7 +6895,7 @@ async function makeNewKey() {
 async function unlockModal() {
   if (!sbUser) return;
   const { data: rows, error: ke } = await sb.from("key_backups").select("mode").eq("user_id", sbUser.id);
-  if (ke) { toast("Could not load your backup. Check your connection and try again"); return; }
+  if (ke) { toast("Could not load your backup"); return; }
   const has = k => (rows || []).some(r => r.mode === k);
   const items = [{ icon: "userswap", label: "Approve on my other phone", fn: waitForApprovalModal }];
   if (has("login")) items.push({ icon: "lock", label: "Use my login password", fn: () => restoreKeysModal("login") });
@@ -7080,7 +7080,7 @@ async function restoreKeysModal(mode) {
 }
 async function backupSetupModal(changing) {
   let cur;
-  try { cur = await myKeys(); } catch (e) { toast(e && e.message === LOCKED_MSG ? LOCKED_MSG : plainErr(e, "Your message key could not be opened")); return; }
+  try { cur = await myKeys(); } catch (e) { toast(e && e.message === LOCKED_MSG ? LOCKED_MSG : plainErr(e, "Could not open your key")); return; }
   const legacy = !cur.priv.extractable;
   const p1 = pwField("Recovery password"), p2 = pwField("Type it again");
   const msg = h("p", { class: "note", role: "alert" });
@@ -7613,7 +7613,7 @@ function dmBubble(m, mine, otherId) {
     row.textContent = "";
     const body = msg.text !== undefined ? msg.text : msg.body;
     (msg.media || []).forEach((md, i) => row.append(dmMedia(md, otherId, () => openDmViewer(row, i))));
-    if (msg.rpost) { const rc = rCard(msg.rpost.id, false, msg.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(msg.rpost.id).catch(() => toast("Could not open that post. Check your connection")); }); row.append(rc); }
+    if (msg.rpost) { const rc = rCard(msg.rpost.id, false, msg.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(msg.rpost.id).catch(() => toast("Could not open that post")); }); row.append(rc); }
     if (msg.zpost) { const zc = zCard(msg.zpost); zc.addEventListener("click", e => { e.stopPropagation(); viewZPost(msg.zpost); }); row.append(zc); }
     const link = firstUrl(body);
     if (link) row.append(linkCard(link, true));
@@ -8048,7 +8048,7 @@ function dmV(c) {
       // what was typed in the meantime is never overwritten
       ta.value = ta.value.trim() ? text + "\n" + ta.value : text;
       pend.push(...srcs);
-      toast("Could not send. " + plainErr(e, "Try again"));
+      toast("Could not send. Try again");
       refreshStatus();
     }
     busy = false;
@@ -8210,7 +8210,7 @@ function accountV() {
         if (here) { toast("This is the browser you are using"); return; }
         sheet([{ icon: "usercut", label: "Log out of this device", danger: true, fn: async () => {
           const { error } = await sb.from("devices").update({ revoked: true }).eq("id", k.id);
-          toast(error ? "Could not log it out. Try again" : "Logged out. It signs out the next time it opens Nook");
+          toast(error ? "Could not log it out. Try again" : "Logged out on its next open");
           load();
         } }, { label: "Cancel", cancel: true }], k.name || "");
       }));
@@ -8236,7 +8236,7 @@ async function deviceSync() {
     const r = await sb.from("devices").select("id, revoked").eq("user_id", sbUser.id).eq("device_id", id).maybeSingle();
     // a missing table or no connection never signs anybody out
     if (r.error) return;
-    if (r.data && r.data.revoked) { await sb.from("devices").delete().eq("id", r.data.id); toast("This browser was signed out from another device"); signOutNow(); return; }
+    if (r.data && r.data.revoked) { await sb.from("devices").delete().eq("id", r.data.id); toast("Signed out from another device"); signOutNow(); return; }
     await sb.from("devices").upsert({ user_id: sbUser.id, device_id: id, name: deviceName().slice(0, 80), platform: "web", last_seen: new Date().toISOString() }, { onConflict: "user_id,device_id" });
   } catch (e) {} finally { devBusy = false; }
 }
@@ -8969,13 +8969,13 @@ async function boot() {
   // "Delete my account" in the idle account email: the settings page opens (deleting is there, with the password and a code); signed out, the sign in comes first
   else if (new URLSearchParams(location.search).get("go") === "delete") {
     try { const q = new URLSearchParams(location.search); q.delete("go"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (e) {}
-    if (sbUser && !ageHeld) { root("settings"); setTimeout(() => { try { toast("Scroll down to Danger zone, then Delete account"); } catch (e) {} }, 800); }
-    else setTimeout(() => { try { toast("Sign in, then go to Settings, Danger zone, Delete account"); } catch (e) {} }, 800);
+    if (sbUser && !ageHeld) { root("settings"); setTimeout(() => { try { toast("Delete account is at the bottom"); } catch (e) {} }, 800); }
+    else setTimeout(() => { try { toast("Sign in to delete your account"); } catch (e) {} }, 800);
   }
   // the link of a "Confirm your email" email (through /confirmed/): the sign in page says so
   else if (new URLSearchParams(location.search).get("confirmed") === "1") {
     try { const q = new URLSearchParams(location.search); q.delete("confirmed"); const qs = q.toString(); history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "")); } catch (e) {}
-    setTimeout(() => { try { toast(sbUser ? "Your email is confirmed" : "Your email is confirmed. Sign in to finish"); } catch (e) {} }, 800);
+    setTimeout(() => { try { toast(sbUser ? "Your email is confirmed" : "Email confirmed. Sign in now"); } catch (e) {} }, 800);
   }
   // (a link that did not work is told by takeHashLogin, signed in or not)
   if (!sbUser || ageHeld) return;
@@ -8988,7 +8988,7 @@ async function boot() {
   warmInbox().catch(() => {});
   checkModNotices().catch(() => {});
   loadPostLock().catch(() => {});
-  try { if (sessionStorage.getItem("nook-welcome-back")) { sessionStorage.removeItem("nook-welcome-back"); toast("Welcome back. Your account was restored"); } } catch (e) {}
+  try { if (sessionStorage.getItem("nook-welcome-back")) { sessionStorage.removeItem("nook-welcome-back"); toast("Welcome back. Account restored"); } } catch (e) {}
   setTimeout(maybeInstallPrompt, 6000);
   zenStart().catch(() => {});
   notesStart();
@@ -9483,7 +9483,7 @@ async function takeShared() {
     if (cleaned) await sendLinkTo(t, cleaned);
     for (const f of files) {
       let src = f;
-      try { const out = await intake(f); src = typeof out === "string" ? await (await fetch(out)).blob() : out; } catch (e) { toast("That file is not a photo we can read"); continue; }
+      try { const out = await intake(f); src = typeof out === "string" ? await (await fetch(out)).blob() : out; } catch (e) { toast("Can't read that photo"); continue; }
       await sendPicTo(t, src);
     }
   };

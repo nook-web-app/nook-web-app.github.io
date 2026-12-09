@@ -517,7 +517,7 @@ class Online(val app: AppState) {
                 if (on) sv.remove(r) else sv.add(r)
                 p.svc = maxOf(0, p.svc + if (on) -1 else 1)
                 app.persist()
-                app.say("Could not " + (if (on) "save" else "remove") + " that post. Check your connection")
+                app.say("Could not " + (if (on) "save" else "remove") + " that post")
             }
         }
         saveQ[r] = job
@@ -583,7 +583,7 @@ class Online(val app: AppState) {
                 if (np.imgs.isNotEmpty()) {
                     // photos of an earlier try that had no clear answer are used again, not uploaded a second time
                     urls = pendUp[np.id] ?: uploadMedia(np.imgs)?.also { pendUp[np.id] = it }
-                    if (urls == null) { if (!quiet) app.say("Could not upload the photo. It will be sent again when the connection is back"); return@launch }
+                    if (urls == null) { if (!quiet) app.say("Photo will send when online"); return@launch }
                     row.put("media_url", JSONArray(urls).toString())
                 }
                 if (par != null) row.put("parent_id", par.remote)
@@ -620,7 +620,7 @@ class Online(val app: AppState) {
                     }
                     // a definitive refusal from the server is not tried again, so it cannot hold back the posts after it
                     if (e != null && e.code.isNotEmpty()) np.noRetry = true
-                    if (!quiet) app.say("Could not send that post yet. It will be sent again when the connection is back")
+                    if (!quiet) app.say("Post will send when online")
                 }
             } finally { np.sending = false; Keep.end(app.ctx) }
         }
@@ -667,7 +667,7 @@ class Online(val app: AppState) {
     }
 
     fun serverDelete(items: List<LPost>) = app.scope.launch {
-        try { deleteRemote(items) } catch (e: Exception) { app.say("Could not delete on the server yet. " + plainErr(e.message, "It will be tried again")) }
+        try { deleteRemote(items) } catch (e: Exception) { app.say("Delete will finish when online") }
     }
 
     // syncEdit(): true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
@@ -676,14 +676,14 @@ class Online(val app: AppState) {
         val kept = origin.mapIndexedNotNull { i, src -> if (src in now) ed.media.getOrNull(i) else null }
         val added = now.filter { it !in origin }
         val up = if (added.isNotEmpty()) uploadMedia(added) else emptyList()
-        if (up == null) { app.say("Could not upload the photo. The edit was not saved"); return false }
+        if (up == null) { app.say("Upload failed, edit not saved"); return false }
         val upPaths = up.mapNotNull { u -> Sb.pathOf(u, "media")?.takeIf { it.startsWith("$uid/") && u !in ed.media } }
         val all = kept + up
         val r = Sb.update(Q("posts").eq("id", ed.remote!!), JSONObject().put("body", text).put("media_url", if (all.isEmpty()) JSONObject.NULL else JSONArray(all).toString()))
         if (!r.ok) {
             // a refused edit leaves the new photos unused (an answer that never came may still have saved it, so they stay then)
             if (upPaths.isNotEmpty() && r.error?.code?.isNotEmpty() == true) app.scope.launch { Sb.remove("media", upPaths) }
-            app.say(if (r.error?.message?.contains("rate_limited") == true) "Wait a few seconds before editing again. The edit was not saved" else "The edit was not saved. " + plainErr(r.error?.message, "Try again"))
+            app.say(if (r.error?.message?.contains("rate_limited") == true) "Wait a few seconds to edit again" else "Edit not saved. Try again")
             return false
         }
         val dropped = ed.media.filter { it !in all }.mapNotNull { Sb.pathOf(it, "media") }
@@ -696,7 +696,7 @@ class Online(val app: AppState) {
     fun archivePost(p: LPost) {
         val me = uid
         val rid = p.remote
-        if (me == null || rid == null) { app.say("Wait for the post to finish uploading"); return }
+        if (me == null || rid == null) { app.say("Wait for the post to upload"); return }
         app.scope.launch {
             val r = Sb.update(Q("posts").eq("id", rid), JSONObject().put("archived_at", java.time.Instant.now().toString()))
             if (!r.ok) { app.say("Could not archive the post"); return@launch }
@@ -729,7 +729,7 @@ class Online(val app: AppState) {
     // togglePin(): one post of yours sits at the top of your profile
     fun togglePin(p: LPost) {
         val me = uid
-        if (me == null || p.remote == null) { app.say("Wait for the post to finish uploading"); return }
+        if (me == null || p.remote == null) { app.say("Wait for the post to upload"); return }
         app.scope.launch {
             val was = p.pinned
             val r = Sb.update(Q("accounts").eq("id", me), JSONObject().put("pinned_post_id", if (was) JSONObject.NULL else p.remote))
@@ -812,11 +812,11 @@ class Online(val app: AppState) {
 fun plainErr(m0: String?, fallback: String = "Something went wrong. Try again"): String {
     val m = m0 ?: ""
     return when {
-        Regex("failed to fetch|networkerror|load failed|network|abort|timed out|timeout", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "No connection. Check it and try again"
+        Regex("failed to fetch|networkerror|load failed|network|abort|timed out|timeout", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "No connection. Try again"
         Regex("row-level security|permission denied", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "That is not allowed right now"
-        m.contains("rate_limited", true) -> "Too many changes. Wait a minute and try again"
+        m.contains("rate_limited", true) -> "Too many changes. Wait a minute"
         m.contains("post_locked", true) -> "Posting is paused for now"
-        m.contains("need to open nook", true) -> "They have not opened messages yet"
+        m.contains("need to open nook", true) -> "They haven't opened messages yet"
         m.contains("message_too_long", true) -> "That message is too long"
         else -> fallback
     }

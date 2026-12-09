@@ -128,7 +128,7 @@ fun Online.toggleMute(pg: UserPage) {
         val e = r.error
         if (e != null && !(on && e.code == "23505")) { app.say("Could not update mute"); return@launch }
         st.muted = on; Cache.write("ui:" + pg.id, st.json())
-        app.say(if (on) "Muted. Their posts are hidden from your feed" else "Unmuted")
+        app.say(if (on) "Muted. Their posts are hidden" else "Unmuted")
         loadFeed()
     }
 }
@@ -418,20 +418,20 @@ suspend fun Online.saveProfile(name0: String, handle0: String, bio: String, avat
     pr.name = name0.trim().take(15); pr.bio = bio; pr.avatar = avatar; pr.banner = banner; pr.bannerTheme = theme
     if (me != null) {
         val ue = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("bio", pr.bio).put("display_name", pr.name).put("banner_theme", pr.bannerTheme))
-        if (!ue.ok) { pr.name = was[0]!!; pr.bio = was[1]!!; pr.avatar = was[2]; pr.banner = was[3]; pr.bannerTheme = was[4]!!; return "Could not save your profile. " + plainErr(ue.error?.message, "Try again") }
+        if (!ue.ok) { pr.name = was[0]!!; pr.bio = was[1]!!; pr.avatar = was[2]; pr.banner = was[3]; pr.bannerTheme = was[4]!!; return plainErr(ue.error?.message, "Could not save your profile") }
         // a picture already saved on the server is not sent again
         val oldAv = pr.avSrv; val oldBn = pr.bnSrv
         if (!(avatar == was[2] && pr.avSynced == avatar)) app.scope.launch {
             val small = if (avatar == null) null else avatarValue(avatar) ?: run { app.say("Could not upload profile photo"); return@launch }
             val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("avatar", small ?: org.json.JSONObject.NULL))
-            if (!r.ok) { dropOldFile(small, avatar); app.say("The new picture was not saved. " + plainErr(r.error?.message, "Try again later")) } else { pr.avSynced = avatar; dropOldFile(oldAv, small); pr.avSrv = small; app.persist() }
+            if (!r.ok) { dropOldFile(small, avatar); app.say("New photo not saved. Try again") } else { pr.avSynced = avatar; dropOldFile(oldAv, small); pr.avSrv = small; app.persist() }
             loadFeed()
             rememberAccount(pr.handle, pr.name.ifEmpty { pr.handle }, small)
         }
         if (!(banner == was[3] && pr.bnSynced == banner)) app.scope.launch {
             val url = if (banner == null) null else bannerUrl(banner) ?: run { app.say("Could not upload banner"); return@launch }
             val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("banner", url ?: org.json.JSONObject.NULL))
-            if (!r.ok) { dropOldFile(url, banner); app.say("The new banner was not saved. " + plainErr(r.error?.message, "Try again later")) }
+            if (!r.ok) { dropOldFile(url, banner); app.say("New banner not saved. Try again") }
             else if (pr.banner == banner || pr.banner == url) { pr.bnSynced = url; if (url != null && pr.banner == banner) pr.banner = url; dropOldFile(oldBn, url); pr.bnSrv = url; app.persist() }
         }
         rememberAccount(pr.handle, pr.name.ifEmpty { pr.handle }, null)

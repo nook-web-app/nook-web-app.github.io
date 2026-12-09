@@ -445,7 +445,7 @@ fun AccountInfoScreen() {
                                 SheetItem("Log out of this device", "usercut", danger = true) {
                                     app.scope.launch {
                                         val r = Sb.update(Q("devices").eq("id", x.optString("id")), org.json.JSONObject().put("revoked", true))
-                                        app.say(if (r.ok) "Logged out. It signs out the next time it opens Nook" else "Could not log it out. Try again")
+                                        app.say(if (r.ok) "Logged out on its next open" else "Could not log it out. Try again")
                                         tick++
                                     }
                                 },

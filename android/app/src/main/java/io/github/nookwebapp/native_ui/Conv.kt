@@ -318,7 +318,7 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             // no link, only a folder: it is kept, and every download after it goes there
                             app.ctx?.let { MediaGrab.setDefaultFolder(it, audio, folder) }
                             setText("")
-                            app.say(if (folder == "default") (if (audio) "/audio goes to the usual folder again" else "/media goes to the usual folders again") else (if (audio) "/audio saves in " else "/media saves in ") + folder)
+                            app.say(if (folder == "default") (if (audio) "/audio saves in Music again" else "/media saves in the usual places") else (if (audio) "/audio saves in " else "/media saves in ") + folder)
                         }
                         links.isEmpty() -> app.say(if (audio) "Type /audio and a link" else "Type /media and a link")
                         links.any { MediaGrab.site(it) == null } -> app.say("Use links that start with https://")
@@ -359,7 +359,8 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                 // the links that still failed go back in the box with the same command, so a tap on send tries them again
                                 val left = links.filterIndexed { i, _ -> done[i].isFailure }
                                 if (k == 0) setText(typed) else if (left.isNotEmpty()) setText(cmdText.substringBefore("http").trimEnd() + " " + left.joinToString(" "))
-                                failed?.let { e -> app.say((if (failN > 1) "$failN links failed, they are back in the box. " else if (k > 0) "1 link failed, it is back in the box. " else "") + (if (e is MediaGrab.Fail) e.message ?: "Could not get it" else "Could not get it (" + (e.message ?: e.javaClass.simpleName).lineSequence().first().take(80) + ")")) }
+                                // a short note: when some cards came, only how many links failed (they are back in the box); else why the one link failed
+                                failed?.let { e -> app.say(if (k > 0) (if (failN > 1) "$failN failed. Tap send to retry" else "1 failed. Tap send to retry") else if (e is MediaGrab.Fail) e.message ?: "Could not get it" else "Could not get it. Try again") }
                             }
                         }
                     }

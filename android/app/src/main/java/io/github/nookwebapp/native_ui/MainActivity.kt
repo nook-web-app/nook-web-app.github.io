@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     // the phone asks once whether Nook may show notifications; a yes turns them on
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         Notify.setOn(this, ok)
-        app.say(if (ok) "Phone notifications are on" else "Notifications are blocked. Allow them in your phone settings.")
+        app.say(if (ok) "Phone notifications are on" else "Allow notifications in settings")
     }
 
     // the microphone, asked when the first call starts
@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                     val pr = getSharedPreferences("callperm", MODE_PRIVATE)
                     if (Sb.isOwner() && !android.provider.Settings.canDrawOverlays(this) && System.currentTimeMillis() - pr.getLong("asked", 0) > 86_400_000L) {
                         pr.edit().putLong("asked", System.currentTimeMillis()).apply()
-                        android.widget.Toast.makeText(this, "Allow Nook to show over other apps so Zenith's calls fill the screen", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(this, "Allow display over apps for calls", android.widget.Toast.LENGTH_LONG).show()
                         startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + packageName)))
                     }
                 }
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         else if (Notify.allowed(this)) { if (!Notify.on(this)) { Notify.setOn(this, true); app.say("Phone notifications are on") } }
         else {
-            app.say("Notifications are blocked. Allow them in your phone settings.")
+            app.say("Allow notifications in settings")
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) }
         }
     }
@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/confirmed") == true) {
             setIntent(Intent())
             app.confirmedAt = System.currentTimeMillis()
-            if (app.panels.none { it is Panel.CheckEmail }) app.say(if (Sb.user != null) "Your email is confirmed" else "Your email is confirmed. Sign in to finish")
+            if (app.panels.none { it is Panel.CheckEmail }) app.say(if (Sb.user != null) "Your email is confirmed" else "Email confirmed. Sign in now")
             return
         }
         if (i.action == Intent.ACTION_VIEW && data != null && data.host == "nook-web-app.github.io" && data.path?.startsWith("/reset") == true) {
@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
                 Sb.session?.let { x -> Sb.useSession(Session(x.access, x.refresh, 0, x.user)) }
                 app.scope.launch { Sb.token() }
             }
-            else if (data.fragment?.contains("error_code=") == true) app.say("That link did not work. Ask for a new one.")
+            else if (data.fragment?.contains("error_code=") == true) app.say("That link did not work")
             return
         }
         if (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE) takeShared(i)
@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
                 app.updBusy = false
                 val rel = r.getOrNull()
                 when {
-                    r.isFailure -> if (manual) app.say("Could not check. Check your connection and try again")
+                    r.isFailure -> if (manual) app.say("Could not check. Try again")
                     rel == null -> if (manual) app.say("Up to date")
                     // every update installs by itself when the phone lets Nook install apps (a check made by hand says so while it downloads)
                     Updater.mayInstall(this) -> getUpdate(quiet = !manual)
@@ -371,11 +371,11 @@ class MainActivity : ComponentActivity() {
                 f = runCatching { Updater.download(this) { p -> runOnUiThread { app.updProgress = if (p < 0f) -1f else p * 0.8f } } }.getOrNull()
                 if (f == null && n == 0) Thread.sleep(1500)
             }
-            if (f == null) { runOnUiThread { app.updProgress = null; app.updBusy = false; if (!quiet) app.say("Could not download the update. Try again") }; return@Thread }
+            if (f == null) { runOnUiThread { app.updProgress = null; app.updBusy = false; if (!quiet) app.say("Update download failed") }; return@Thread }
             runOnUiThread { app.updPhase = "Installing the update"; app.updProgress = 0.8f; creepInstall() }
             // the apk is written into the installer on this thread, not on the screen's, so the bar keeps moving meanwhile
             val ok = runCatching { Updater.install(this, f) }.getOrDefault(false)
-            if (!ok) runOnUiThread { app.updProgress = null; app.updBusy = false; app.say("Allow Nook to install the update, then tap Update now again") }
+            if (!ok) runOnUiThread { app.updProgress = null; app.updBusy = false; app.say("Allow installs, then tap Update") }
         }.start()
     }
 

@@ -370,12 +370,12 @@ object MediaGrab {
                 out.add(Info("x", title, "@$handle", v.optString("thumbnail_url").takeIf { it.startsWith("https://") }, v.optDouble("duration", 0.0).toInt(), if (gif) "gif" else "video") to Src(u, "video/mp4", "mp4"))
             }
         }
-        if (out.isEmpty()) throw Fail("That post has no video, gif or picture")
+        if (out.isEmpty()) throw Fail("Nothing to save in that post")
         return out
     }
 
     internal fun xParse(j: JSONObject): List<Pair<Info, Src>> {
-        if (j.optString("__typename") == "TweetTombstone") throw Fail("X does not show this post to the app (it may be 18+, private or deleted)")
+        if (j.optString("__typename") == "TweetTombstone") throw Fail("X does not show this post")
         val user = j.optJSONObject("user")
         val handle = user?.optString("screen_name").orEmpty()
         val name = user?.optString("name").orEmpty()
@@ -399,7 +399,7 @@ object MediaGrab {
             val ms = it.optJSONObject("video_info")?.optLong("duration_millis") ?: 0L
             out.add(Info("x", title, "@$handle", pic, (ms / 1000).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
         }
-        if (out.isEmpty()) throw Fail("That post has no video, gif or picture")
+        if (out.isEmpty()) throw Fail("Nothing to save in that post")
         return out
     }
 
@@ -426,7 +426,7 @@ object MediaGrab {
     // X has no sizes: the file with the most data is taken (the full size of the video, 4K at 30 where the post has it)
     private fun xResolve(user: String, id: String): List<Pair<Info, Src>> {
         // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
-        fun real(e: Throwable?) = e is Fail && e.message?.contains("no video") == true
+        fun real(e: Throwable?) = e is Fail && e.message?.contains("Nothing to save") == true
         // 1. the open data service (its files go up to the full size of the video, 18+ posts too); a busy answer is asked again once
         var a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) }
         if (a.isFailure && !real(a.exceptionOrNull())) { Thread.sleep(900); a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) } }
@@ -439,7 +439,7 @@ object MediaGrab {
         b.getOrNull()?.let { return it }
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
         val tomb = b.exceptionOrNull()?.message?.contains("X does not show") == true
-        throw Fail(if (tomb) "Could not read this post, try again in a moment (it may be private or deleted)" else "X did not answer, try again in a moment (" + (a.exceptionOrNull()?.message ?: "no answer").take(60) + ")")
+        throw Fail(if (tomb) "Could not read that post" else "X is busy. Try again soon")
     }
 
     // the answer of the second open service: media_extended[] { type (image, video, gif), url, thumbnail_url, duration_millis }
@@ -464,7 +464,7 @@ object MediaGrab {
                 }
             }
         }
-        if (out.isEmpty()) throw Fail("That post has no video, gif or picture")
+        if (out.isEmpty()) throw Fail("Nothing to save in that post")
         return out
     }
 
@@ -479,7 +479,7 @@ object MediaGrab {
             return Info("youtube", g.title.ifEmpty { "YouTube video" }, g.author, g.thumb ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg", g.dur, "video", size) to src
         }
         val e = first.exceptionOrNull()
-        throw Fail("Could not get this video (" + ((if (e is Fail) e.message else e?.message ?: e?.javaClass?.simpleName).orEmpty().lineSequence().firstOrNull().orEmpty().take(120).ifEmpty { "not playable" }) + ")")
+        throw Fail("Could not get that video")
     }
 
     // ---- Instagram: the open mirrors of Instagram embeds (they read the post with their own sign in and hand out the files) ----
@@ -503,7 +503,7 @@ object MediaGrab {
         fun full(u: String) = if (u.startsWith("/") && !u.startsWith("//") && base.isNotEmpty()) "https://$base$u" else u
         val v = video?.let(::unent)?.let(::full)?.takeIf { it.startsWith("https://") }
         val p = pic?.let(::unent)?.let(::full)?.takeIf { it.startsWith("https://") }
-        if (v == null && p == null) throw Fail("Could not read this post (it may be private)")
+        if (v == null && p == null) throw Fail("That post may be private")
         return if (v != null) Info("instagram", author.ifEmpty { "Instagram" }, author, p, 0, "video") to Src(v, "video/mp4", "mp4")
         else Info("instagram", author.ifEmpty { "Instagram" }, author, p, 0, "image") to Src(p!!, "image/jpeg", "jpg")
     }
@@ -574,7 +574,7 @@ object MediaGrab {
             } catch (e: Exception) { why = (e as? Fail)?.message ?: e.javaClass.simpleName }
         }
         // only a "not found" or "forbidden" answer says the post may be private; a busy mirror is just a failed try
-        throw Fail(if (Regex("40[34]").containsMatchIn(why)) "Could not read this post (it may be private)" else "Instagram did not answer, try again in a moment ($why)")
+        throw Fail(if (Regex("40[34]").containsMatchIn(why)) "That post may be private" else "Instagram is busy. Try again soon")
     }
 
     // TikTok's file servers are blocked in some countries (Oman, for one): they are tried once (a quarter of a megabyte within
@@ -630,7 +630,7 @@ object MediaGrab {
                 return listOf(Info("tiktok", title, author, cover, d.optInt("duration"), "video") to ttSrc(file, "video/mp4", "mp4", size))
             } catch (e: Fail) { throw e } catch (e: Exception) { why = e.javaClass.simpleName; Thread.sleep(800L * (attempt + 1)) }
         }
-        throw Fail("Could not read this TikTok ($why)")
+        throw Fail("Could not read that TikTok")
     }
 
     // ---- any other link: a file itself is taken as it is; a page is read for its video and picture addresses ----
@@ -685,7 +685,7 @@ object MediaGrab {
                 out.add(Info("web", title, author, f, 0, "image") to Src(f, "image/$ext", ext, ref))
             }
         }
-        if (out.isEmpty()) throw Fail("Could not find any media on that page")
+        if (out.isEmpty()) throw Fail("No media on that page")
         return out
     }
 

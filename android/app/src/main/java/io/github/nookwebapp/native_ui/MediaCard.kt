@@ -80,7 +80,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
             Pill(label, Btn.Pri, small = true, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 ctx ?: return@Pill
                 if (saved != null && st?.error == null) {
-                    runCatching { openFile(ctx, Uri.parse(saved), if (card.optString("q") == "audio") "audio" else card.optString("k")) }.onFailure { app.say("Could not open it. Look in your gallery") }
+                    runCatching { openFile(ctx, Uri.parse(saved), if (card.optString("q") == "audio") "audio" else card.optString("k")) }.onFailure { app.say("Open it from your gallery") }
                 } else {
                     app.mdl.state[m.id] = MediaDl.St(0f, null, null)
                     // the download belongs to the process, not to the screen: it goes on when the app is left or the screen is closed
@@ -106,7 +106,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                             app.mdl.state.remove(key)
                         } catch (e: Exception) {
                             app.mdl.state[key] = MediaDl.St(0f, null, e.message ?: "failed")
-                            app.say(if (e is MediaGrab.Fail) e.message ?: "Could not save it" else "Could not save it (" + (e.message ?: e.javaClass.simpleName).lineSequence().first().take(80) + ")")
+                            app.say(if (e is MediaGrab.Fail) e.message ?: "Could not save it" else "Could not save it. Try again")
                         } finally { Keep.clear(ctx, key); MediaDl.jobs.remove(key) }
                     }
                     MediaDl.jobs[key] = job

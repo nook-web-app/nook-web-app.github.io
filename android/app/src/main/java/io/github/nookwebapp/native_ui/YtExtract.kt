@@ -45,7 +45,7 @@ object YtExtract {
         init()
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
         val whole = info.videoStreams.filter { !it.isVideoOnly && it.isUrl && it.format?.mimeType == "video/mp4" }.maxByOrNull { it.height }
-            ?: throw MediaGrab.Fail("YouTube gave no file with sound for this video")
+            ?: throw MediaGrab.Fail("No sound file for that video")
         val plain = Part(whole.content, sizeOf(whole.itagItem), false)
         val dash = info.videoOnlyStreams.filter { s ->
             s.isUrl && s.isVideoOnly && s.height in 1..maxH && s.codec?.startsWith("av01", true) != true &&

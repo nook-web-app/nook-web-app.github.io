@@ -607,7 +607,7 @@ fun Online.zDm(chat: LChat, m: LMsg) {
         var r = runCatching { Keep.around(app.ctx) { Sb.fn("zenith", body, timeoutS = 60) } }.getOrNull()
         if (r == null || !r.ok || !r.body.has("mode")) { kotlinx.coroutines.delay(2500); r = runCatching { Keep.around(app.ctx) { Sb.fn("zenith", body, timeoutS = 60) } }.getOrNull() }
         val j = r?.body
-        if (r == null || !r.ok || j == null || !j.has("mode")) { if (r == null || r.status == 0) app.say("Could not reach Zenith. Check your connection"); return@launch }
+        if (r == null || !r.ok || j == null || !j.has("mode")) { if (r == null || r.status == 0) app.say("Could not reach Zenith"); return@launch }
         if (j.has("calls")) { app.zCalls = j.optBoolean("calls"); app.saveZ() }
         when (j.optString("mode")) {
             "blocked" -> { app.zUndelivered = m.t; app.saveZ() }

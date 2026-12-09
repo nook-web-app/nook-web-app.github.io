@@ -141,7 +141,7 @@ fun RCard(id: String, hint: String?, big: Boolean = false) {
         else try { d = app.on.loadRPost(id, hint); state = if (d == null) "gone" else "ok" } catch (e: Exception) { state = "fail" }
         if (d != null) state = "ok"
     }
-    CardBox(big, onClick = if (big) null else ({ scope.launch { try { app.on.openSharedPost(id) } catch (e: Exception) { app.say("Could not open that post. Check your connection") } } })) {
+    CardBox(big, onClick = if (big) null else ({ scope.launch { try { app.on.openSharedPost(id) } catch (e: Exception) { app.say("Could not open that post") } } })) {
         val x = d
         when {
             state == "load" -> T("Loading post", color = c.muted)

@@ -43,7 +43,7 @@ fun NookApp(app: AppState) {
                 onDispose { }
             }
             // the new look fills the whole screen: the phone's top and bottom bars hide (a swipe from an edge shows them for a moment),
-            // and the page runs under the camera cutout with only the cutout's own room kept free
+            // and the page runs right up to the top edge, around the camera hole
             val full = Look.fresh
             DisposableEffect(full) {
                 val w = activity?.window
@@ -77,7 +77,7 @@ fun NookApp(app: AppState) {
                     if (now - lastBack < 2000) activity?.finish() else { lastBack = now; app.say("Swipe again to leave") }
                 }
             }
-            Box(Modifier.fillMaxSize().background(c.bg).then(if (Look.fresh) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top)) else Modifier)) {
+            Box(Modifier.fillMaxSize().background(c.bg)) {
                 // the new look: while a settings screen slides in over the page, the page moves a little to the left and dims, like it
                 // does under another page
                 val pushK = androidx.compose.animation.core.animateFloatAsState(if (Look.fresh && app.panels.any { panelPush(it) }) 1f else 0f, tween(Mo.PUSH, easing = Mo.std), label = "push")

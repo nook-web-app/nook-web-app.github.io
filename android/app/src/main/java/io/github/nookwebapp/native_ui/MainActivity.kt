@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         }) }
         app.sharePicture = { p, toCompose -> sharePicture(p, toCompose) }
-        app.sharePictureTo = { p, done -> picture(p) { f -> f?.let { done(it.absolutePath) } ?: app.say("Couldn't make picture") } }
+        app.sharePictureTo = { p, done -> picture(p) { f -> f?.let { done(it.absolutePath) } ?: app.say("Couldn't make the picture") } }
         app.backup = { backup() }
         app.checkUpdate = { manual -> checkUpdate(manual) }
         app.askNotifs = { askNotifs() }
@@ -325,7 +325,7 @@ class MainActivity : ComponentActivity() {
     // Share post: the picture of the post goes into a new post, or out to another app
     private fun sharePicture(p: LPost, toCompose: Boolean) {
         picture(p) { f ->
-            if (f == null) { app.say("Couldn't make picture"); return@picture }
+            if (f == null) { app.say("Couldn't make the picture"); return@picture }
             if (toCompose) {
                 val dir = app.store.mediaDir ?: return@picture
                 val keep = File(dir, uid() + ".png").also { f.copyTo(it, true) }

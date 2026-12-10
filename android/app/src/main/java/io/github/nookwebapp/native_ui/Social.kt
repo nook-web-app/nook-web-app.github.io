@@ -85,7 +85,7 @@ fun Online.toggleFollow(pg: UserPage) {
                 Cache.write("ui:" + pg.id, st.json())
                 val r = if (on) Sb.insert("follows", JSONObject().put("follower_id", me).put("followee_id", pg.id)) else Sb.delete(Q("follows").eq("follower_id", me).eq("followee_id", pg.id))
                 val e = r.error
-                if (e != null && !(on && e.code == "23505")) { st.following = !on; pg.followers += if (on) -1 else 1; pg.version++; Cache.write("ui:" + pg.id, st.json()); app.say("Couldn't update follow") }
+                if (e != null && !(on && e.code == "23505")) { st.following = !on; pg.followers += if (on) -1 else 1; pg.version++; Cache.write("ui:" + pg.id, st.json()); app.say("That follow didn't go through") }
                 else { follows = if (on) follows + pg.id else follows - pg.id }
             } while (pg.queued)
         } finally { pg.busy = false }
@@ -111,7 +111,7 @@ fun Online.toggleBlock(pg: UserPage) {
     app.scope.launch {
         val on = !st.blocked
         st.blocked = on; pg.version++
-        if (!setBlocked(pg.id, on)) { st.blocked = !on; pg.version++; app.say("Couldn't update block"); return@launch }
+        if (!setBlocked(pg.id, on)) { st.blocked = !on; pg.version++; app.say("Couldn't change the block"); return@launch }
         st.following = false; st.followsMe = false; pg.version++
         Cache.write("ui:" + pg.id, st.json())
         countsOf(pg.id) { a, b -> pg.followers = a; pg.following = b }
@@ -126,7 +126,7 @@ fun Online.toggleMute(pg: UserPage) {
         val on = !st.muted
         val r = if (on) Sb.insert("mutes", JSONObject().put("muter_id", me).put("muted_id", pg.id)) else Sb.delete(Q("mutes").eq("muter_id", me).eq("muted_id", pg.id))
         val e = r.error
-        if (e != null && !(on && e.code == "23505")) { app.say("Couldn't update mute"); return@launch }
+        if (e != null && !(on && e.code == "23505")) { app.say("Couldn't change the mute"); return@launch }
         st.muted = on; Cache.write("ui:" + pg.id, st.json())
         app.say(if (on) "Muted, you won't see their posts" else "Unmuted")
         loadFeed()
@@ -422,14 +422,14 @@ suspend fun Online.saveProfile(name0: String, handle0: String, bio: String, avat
         // a picture already saved on the server is not sent again
         val oldAv = pr.avSrv; val oldBn = pr.bnSrv
         if (!(avatar == was[2] && pr.avSynced == avatar)) app.scope.launch {
-            val small = if (avatar == null) null else avatarValue(avatar) ?: run { app.say("Couldn't upload profile photo"); return@launch }
+            val small = if (avatar == null) null else avatarValue(avatar) ?: run { app.say("Couldn't upload your profile photo"); return@launch }
             val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("avatar", small ?: org.json.JSONObject.NULL))
             if (!r.ok) { dropOldFile(small, avatar); app.say("Couldn't save your photo, try again") } else { pr.avSynced = avatar; dropOldFile(oldAv, small); pr.avSrv = small; app.persist() }
             loadFeed()
             rememberAccount(pr.handle, pr.name.ifEmpty { pr.handle }, small)
         }
         if (!(banner == was[3] && pr.bnSynced == banner)) app.scope.launch {
-            val url = if (banner == null) null else bannerUrl(banner) ?: run { app.say("Couldn't upload banner"); return@launch }
+            val url = if (banner == null) null else bannerUrl(banner) ?: run { app.say("Couldn't upload your banner"); return@launch }
             val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("banner", url ?: org.json.JSONObject.NULL))
             if (!r.ok) { dropOldFile(url, banner); app.say("Couldn't save your banner, try again") }
             else if (pr.banner == banner || pr.banner == url) { pr.bnSynced = url; if (url != null && pr.banner == banner) pr.banner = url; dropOldFile(oldBn, url); pr.bnSrv = url; app.persist() }

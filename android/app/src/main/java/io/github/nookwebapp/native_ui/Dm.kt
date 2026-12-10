@@ -901,17 +901,17 @@ fun Online.dmMenu(other: String, name: String, inChat: Boolean) {
         })
         items.add(SheetItem("Nickname", "edit") { app.panels.add(Panel.Nickname(other, name)) })
         if (hidden) items.add(SheetItem("Unhide chat", "eyeoff") {
-            app.scope.launch { val r = Sb.delete(Q("dm_mutes").eq("owner_id", me).eq("target_id", other)); if (!r.ok) { app.say("Couldn't unhide chat"); return@launch }; dm.hideSet.remove(other); refreshBadge(false); app.say("Chat unhidden") }
+            app.scope.launch { val r = Sb.delete(Q("dm_mutes").eq("owner_id", me).eq("target_id", other)); if (!r.ok) { app.say("Couldn't unhide the chat"); return@launch }; dm.hideSet.remove(other); refreshBadge(false); app.say("Chat unhidden") }
         }) else items.add(SheetItem(if (muted) "Unmute messages" else "Mute messages", "bellOff") {
             if (muted) app.scope.launch {
                 val r = Sb.delete(Q("dm_mutes").eq("owner_id", me).eq("target_id", other))
-                if (!r.ok) { app.say("Couldn't update mute"); return@launch }
+                if (!r.ok) { app.say("Couldn't change the mute"); return@launch }
                 dm.muteSet.remove(other); refreshBadge(false); app.say("Messages unmuted")
             } else {
                 val h = 3_600_000L
                 fun set(ms: Long, label: String) = app.scope.launch {
                     val r = Sb.upsert("dm_mutes", JSONObject().put("owner_id", me).put("target_id", other).put("until_at", if (ms > 0) isoOf(System.currentTimeMillis() + ms) else JSONObject.NULL).put("hidden", false), "owner_id,target_id")
-                    if (!r.ok) { app.say("Couldn't update mute"); return@launch }
+                    if (!r.ok) { app.say("Couldn't change the mute"); return@launch }
                     dm.muteSet[other] = if (ms > 0) System.currentTimeMillis() + ms else 0
                     refreshBadge(false); app.say("Messages muted $label")
                 }
@@ -927,14 +927,14 @@ fun Online.dmMenu(other: String, name: String, inChat: Boolean) {
         if (!hidden) items.add(SheetItem("Hide chat", "eyeoff") {
             app.scope.launch {
                 val r = Sb.upsert("dm_mutes", JSONObject().put("owner_id", me).put("target_id", other).put("until_at", JSONObject.NULL).put("hidden", true), "owner_id,target_id")
-                if (!r.ok) { app.say("Couldn't hide chat"); return@launch }
+                if (!r.ok) { app.say("Couldn't hide the chat"); return@launch }
                 dm.hideSet.add(other); dm.muteSet.remove(other); refreshBadge(false)
                 if (inChat) app.pop()
                 app.say("Chat hidden. Unhide it in Settings")
             }
         })
         items.add(SheetItem("Delete chat", "trash", danger = true) { app.confirm("Delete this chat for you? The other person keeps theirs.", "Delete chat") { deleteChat(other, inChat) } })
-        items.add(SheetItem(if (blocked) "Unblock" else "Block", "close", danger = !blocked) { app.scope.launch { app.say(if (setBlocked(other, !blocked)) (if (blocked) "Unblocked" else "Blocked") else "Couldn't update block") } })
+        items.add(SheetItem(if (blocked) "Unblock" else "Block", "close", danger = !blocked) { app.scope.launch { app.say(if (setBlocked(other, !blocked)) (if (blocked) "Unblocked" else "Blocked") else "Couldn't change the block") } })
         app.open(items, nickOf(other).ifEmpty { name })
     }
 }
@@ -944,7 +944,7 @@ suspend fun Online.saveNickname(other: String, v0: String): Boolean {
     val v = v0.trim().take(30)
     val r = if (v.isNotEmpty()) Sb.upsert("nicknames", JSONObject().put("owner_id", me).put("target_id", other).put("nickname", v), "owner_id,target_id")
     else Sb.delete(Q("nicknames").eq("owner_id", me).eq("target_id", other))
-    if (!r.ok) { app.say("Couldn't save nickname"); return false }
+    if (!r.ok) { app.say("Couldn't save the nickname"); return false }
     if (v.isNotEmpty()) nickMap[other] = v else nickMap.remove(other)
     Cache.write("nicks:$me", JSONObject(nickMap as Map<*, *>)); nickVersion++
     app.say(if (v.isNotEmpty()) "Nickname saved" else "Nickname removed")
@@ -954,7 +954,7 @@ suspend fun Online.saveNickname(other: String, v0: String): Boolean {
 // deleteChat(): only this person's view is cleared; the messages stay for the other person
 fun Online.deleteChat(other: String, inChat: Boolean) = app.scope.launch {
     val r = Sb.rpc("clear_chat", JSONObject().put("p_other", other))
-    if (!r.ok) { app.say("Couldn't delete chat"); return@launch }
+    if (!r.ok) { app.say("Couldn't delete the chat"); return@launch }
     loadSocial(true)
     Cache.remove("thread:$uid:$other")
     keptDel(other)

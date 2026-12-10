@@ -541,7 +541,7 @@ suspend fun Online.changePassword(cur: String, nw0: String, again0: String): Str
     if (!pr.ok) return setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
     val kr = runCatching { loginBackup(nw, reseal = true) }.getOrDefault("fail")
-    app.say(if (kr == "fail") "Password changed, key didn't save" else "Password changed")
+    app.say(if (kr == "fail") "Password changed, key wasn't saved" else "Password changed")
     return null
 }
 
@@ -621,7 +621,7 @@ suspend fun Online.setNewPassword(pw: String, pw2: String): String? {
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
     Cache.remove("reset-open")
     val kr = runCatching { loginBackup(pw, reseal = true) }.getOrDefault("fail")
-    app.say(if (kr == "fail") "Password changed, key didn't save" else "Password changed")
+    app.say(if (kr == "fail") "Password changed, key wasn't saved" else "Password changed")
     restart()
     return null
 }
@@ -639,7 +639,7 @@ suspend fun Online.securePassword(a0: String, b0: String): String? {
     if (!pr.ok) return setpwMsg(pr)
     pr.body.optJSONObject("session")?.let { Sb.takeSession(it.optString("access_token"), it.optString("refresh_token")) }
     val kr = runCatching { loginBackup(a, reseal = true) }.getOrDefault("fail")
-    app.say(if (kr == "fail") "Password changed, key didn't save" else "Done, other devices are signed out")
+    app.say(if (kr == "fail") "Password changed, key wasn't saved" else "Other devices have been signed out")
     return null
 }
 

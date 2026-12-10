@@ -473,7 +473,7 @@ class Online(val app: AppState) {
                     // a lost answer can hide that the server did take the tap: the real state is read back
                     val truth = Sb.get(Q("likes").select("post_id").eq("user_id", me).eq("post_id", p.remote!!))
                     if (truth.ok && (truth.one != null) != p.liked) { p.liked = truth.one != null; p.lc = maxOf(0, p.lc + if (p.liked) 1 else -1) }
-                    noteTap(p, 'l'); app.persist(); app.say("Couldn't update like")
+                    noteTap(p, 'l'); app.persist(); app.say("That like didn't go through")
                 }
             } finally { busyTaps.remove("l" + p.id) }
         }
@@ -490,7 +490,7 @@ class Online(val app: AppState) {
                 val r = if (on) Sb.insert("reposts", JSONObject().put("user_id", me).put("post_id", p.remote))
                 else Sb.delete(Q("reposts").eq("user_id", me).eq("post_id", p.remote!!))
                 val e = r.error
-                if (e != null && !(on && e.code == "23505")) { p.reposted = !on; p.rpc = maxOf(0, p.rpc + if (on) -1 else 1); noteTap(p, 'r'); app.persist(); app.say("Couldn't update repost") }
+                if (e != null && !(on && e.code == "23505")) { p.reposted = !on; p.rpc = maxOf(0, p.rpc + if (on) -1 else 1); noteTap(p, 'r'); app.persist(); app.say("That repost didn't go through") }
             } finally { busyTaps.remove("r" + p.id) }
         }
     }
@@ -583,7 +583,7 @@ class Online(val app: AppState) {
                 if (np.imgs.isNotEmpty()) {
                     // photos of an earlier try that had no clear answer are used again, not uploaded a second time
                     urls = pendUp[np.id] ?: uploadMedia(np.imgs)?.also { pendUp[np.id] = it }
-                    if (urls == null) { if (!quiet) app.say("Photo will send when you're online"); return@launch }
+                    if (urls == null) { if (!quiet) app.say("Photo will be sent once you're online"); return@launch }
                     row.put("media_url", JSONArray(urls).toString())
                 }
                 if (par != null) row.put("parent_id", par.remote)
@@ -620,7 +620,7 @@ class Online(val app: AppState) {
                     }
                     // a definitive refusal from the server is not tried again, so it cannot hold back the posts after it
                     if (e != null && e.code.isNotEmpty()) np.noRetry = true
-                    if (!quiet) app.say("Post will send when you're online")
+                    if (!quiet) app.say("Post will be sent once you're online")
                 }
             } finally { np.sending = false; Keep.end(app.ctx) }
         }
@@ -667,7 +667,7 @@ class Online(val app: AppState) {
     }
 
     fun serverDelete(items: List<LPost>) = app.scope.launch {
-        try { deleteRemote(items) } catch (e: Exception) { app.say("It'll delete when you're online") }
+        try { deleteRemote(items) } catch (e: Exception) { app.say("It'll be deleted once you're online") }
     }
 
     // syncEdit(): true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
@@ -676,7 +676,7 @@ class Online(val app: AppState) {
         val kept = origin.mapIndexedNotNull { i, src -> if (src in now) ed.media.getOrNull(i) else null }
         val added = now.filter { it !in origin }
         val up = if (added.isNotEmpty()) uploadMedia(added) else emptyList()
-        if (up == null) { app.say("Photo didn't upload, edit not saved"); return false }
+        if (up == null) { app.say("Photo upload failed, edit wasn't saved"); return false }
         val upPaths = up.mapNotNull { u -> Sb.pathOf(u, "media")?.takeIf { it.startsWith("$uid/") && u !in ed.media } }
         val all = kept + up
         val r = Sb.update(Q("posts").eq("id", ed.remote!!), JSONObject().put("body", text).put("media_url", if (all.isEmpty()) JSONObject.NULL else JSONArray(all).toString()))

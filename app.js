@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.59";
+const APP_VERSION = "3.49.60";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1629,7 +1629,7 @@ async function sharePic(p) {
     return true;
   } catch (e) {
     if (e && e.name === "AbortError") return false;
-    toast("Couldn't make picture");
+    toast("Couldn't make the picture");
     return false;
   }
 }
@@ -1697,7 +1697,7 @@ function countShare(p) {
 }
 async function sharePost(p) {
   const targets = await messageTargets().catch(() => []);
-  const pic = async () => { toast("Making picture..."); try { return await postPic(p); } catch (e) { toast("Couldn't make picture"); return null; } };
+  const pic = async () => { toast("Making picture..."); try { return await postPic(p); } catch (e) { toast("Couldn't make the picture"); return null; } };
   sheet([
     { icon: "edit", label: "Post", fn: async () => { const b = await pic(); if (b) openCompose({ files: [new File([b], "nook-post.png", { type: "image/png" })] }); } },
     ...(targets.length ? [{ icon: "chat", label: "Message", fn: () => chooseTarget(targets, async t => {
@@ -1962,7 +1962,7 @@ async function deleteRemote(items) {
   if (uniq.length) sb.storage.from("media").remove(uniq).then(() => {}, () => {});
 }
 function serverDelete(items) {
-  deleteRemote(items).catch(e => toast("It'll delete when you're online"));
+  deleteRemote(items).catch(e => toast("It'll be deleted once you're online"));
 }
 // true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
 async function syncEdit(ed, text, origin, now) {
@@ -1971,7 +1971,7 @@ async function syncEdit(ed, text, origin, now) {
   const added = now.filter(src => !origin.includes(src));
   let up = [];
   try { up = added.length ? await uploadMedia(added) : []; } catch (e) { up = null; }
-  if (!up) { toast("Photo didn't upload, edit not saved"); return false; }
+  if (!up) { toast("Photo upload failed, edit wasn't saved"); return false; }
   const all = kept.concat(up);
   const { error } = await sb.from("posts").update({ body: text, media_url: all.length ? JSON.stringify(all) : null }).eq("id", ed.remote);
   if (error) {
@@ -4044,7 +4044,7 @@ async function toggleRemoteLikeNow(p, big) {
     // a lost answer can hide that the server did take the tap: the real state is read back
     const { data: truth, error: te } = await sb.from("likes").select("post_id").eq("user_id", sbUser.id).eq("post_id", p.remote).maybeSingle();
     if (!te && !!truth !== p.liked) { p.liked = !!truth; p.lc = Math.max(0, (p.lc || 0) + (p.liked ? 1 : -1)); }
-    noteTap(p, "l"); persist(); refresh(p, big); toast("Couldn't update like");
+    noteTap(p, "l"); persist(); refresh(p, big); toast("That like didn't go through");
   }
 }
 async function toggleRemoteRepost(p, big) {
@@ -4059,7 +4059,7 @@ async function toggleRemoteRepostNow(p, big) {
   const { error } = on
     ? await sb.from("reposts").insert({ user_id: sbUser.id, post_id: p.remote })
     : await sb.from("reposts").delete().eq("user_id", sbUser.id).eq("post_id", p.remote);
-  if (error && !(on && error.code === "23505")) { p.reposted = !on; p.rpc = Math.max(0, (p.rpc || 0) + (on ? -1 : 1)); noteTap(p, "r"); persist(); refresh(p, big); toast("Couldn't update repost"); }
+  if (error && !(on && error.code === "23505")) { p.reposted = !on; p.rpc = Math.max(0, (p.rpc || 0) + (on ? -1 : 1)); noteTap(p, "r"); persist(); refresh(p, big); toast("That repost didn't go through"); }
 }
 // posts fetched by id or by author become part of the phone's posts the same way the feed makes them
 async function mapRemotePosts(rows) {
@@ -4279,13 +4279,13 @@ function userV(cur) {
     const { error } = on
       ? await sb.from("follows").insert({ follower_id: sbUser.id, followee_id: cur.id })
       : await sb.from("follows").delete().eq("follower_id", sbUser.id).eq("followee_id", cur.id);
-    if (error && !(on && error.code === "23505")) { st.following = !on; counts.followers += on ? -1 : 1; paintFollow(); paintStat(); saveState(); toast("Couldn't update follow"); }
+    if (error && !(on && error.code === "23505")) { st.following = !on; counts.followers += on ? -1 : 1; paintFollow(); paintStat(); saveState(); toast("That follow didn't go through"); }
   };
   const toggleBlock = async () => {
     if (!st) return;
     const on = !st.blocked;
     st.blocked = on; paintFollow(); saveState();
-    if (!(await setBlocked(cur.id, on))) { st.blocked = !on; paintFollow(); saveState(); toast("Couldn't update block"); return; }
+    if (!(await setBlocked(cur.id, on))) { st.blocked = !on; paintFollow(); saveState(); toast("Couldn't change the block"); return; }
     st.following = false; st.followsMe = false;
     countsOf(cur.id, c => { counts = c; paintStat(); });
     paintFollow(); saveState(); paintStat();
@@ -4297,7 +4297,7 @@ function userV(cur) {
     const { error } = on
       ? await sb.from("mutes").insert({ muter_id: sbUser.id, muted_id: cur.id })
       : await sb.from("mutes").delete().eq("muter_id", sbUser.id).eq("muted_id", cur.id);
-    if (error && !(on && error.code === "23505")) { toast("Couldn't update mute"); return; }
+    if (error && !(on && error.code === "23505")) { toast("Couldn't change the mute"); return; }
     st.muted = on; saveState();
     toast(on ? "Muted, you won't see their posts" : "Unmuted");
     loadFeed().catch(() => {});
@@ -4430,7 +4430,7 @@ async function pushPostNow(np, par, hasImgs, quiet) {
     // photos already stored by an earlier try (lost reply) are used again, so a retry leaves no second copy behind
     urls = np.upUrls || await uploadMedia(np.imgs);
     if (urls) np.upUrls = urls;
-    if (!urls) { if (!quiet) toast("Photo will send when you're online"); return; }
+    if (!urls) { if (!quiet) toast("Photo will be sent once you're online"); return; }
     row.media_url = JSON.stringify(urls);
   }
   if (par) row.parent_id = par.remote;
@@ -4456,7 +4456,7 @@ async function pushPostNow(np, par, hasImgs, quiet) {
       if (!quiet) postLockedSheet();
       return;
     }
-    if (!quiet) toast("Post will send when you're online");
+    if (!quiet) toast("Post will be sent once you're online");
   }
 }
 const BANNED_WORDS = ["nigger", "nigga", "n1gga", "n1gger", "nigg4", "nigg3r", "n1gg4", "n1gg3r"];
@@ -4768,13 +4768,13 @@ function editProfile() {
           // a picture already saved on the server (same as the last saved one) is not sent again
           const avSrc = pr.avatar;
           if (avSrc === was.avatar && pr.avSynced === avSrc) { /* unchanged and already saved */ } else avatarValue(pr.avatar).then(async small => {
-            if (small === undefined) { toast("Couldn't upload profile photo"); return; }
+            if (small === undefined) { toast("Couldn't upload your profile photo"); return; }
             const oldAv = await oldFileOf(uid0, "avatar");
             if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your photo, try again"); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
           });
           const src = pr.banner;
           if (src === was.banner && pr.bnSynced === src) { /* unchanged and already saved */ } else bannerUrl(src).then(async url => {
-            if (url === undefined) { toast("Couldn't upload banner"); return; }
+            if (url === undefined) { toast("Couldn't upload your banner"); return; }
             const oldBn = await oldFileOf(uid0, "banner");
             sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your banner, try again"); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
             if (url && pr.banner === src && url !== src) { pr.banner = url; persist(); }
@@ -4853,7 +4853,7 @@ function changePassV() {
       await takeSession(pr);
       kr = await loginBackup(nw, { reseal: true });
     },
-    done: () => kr === "fail" ? "Password changed, key didn't save" : "Password changed"
+    done: () => kr === "fail" ? "Password changed, key wasn't saved" : "Password changed"
   }]);
 }
 function changeEmailV() {
@@ -5317,7 +5317,7 @@ function secureModal() {
         await takeSession(pr);
         const kr = await loginBackup(nw, { reseal: true });
         close();
-        toast(kr === "fail" ? "Password changed, key didn't save" : "Done, other devices are signed out");
+        toast(kr === "fail" ? "Password changed, key wasn't saved" : "Other devices have been signed out");
       } finally { m.act.disabled = false; }
     }
   });
@@ -5349,7 +5349,7 @@ function newPasswordModal() {
         try { localStorage.removeItem("nook-reset-open"); } catch (e) {}
         const kr = await loginBackup(pw.value, { reseal: true });
         close();
-        toast(kr === "fail" ? "Password changed, key didn't save" : "Password changed");
+        toast(kr === "fail" ? "Password changed, key wasn't saved" : "Password changed");
       } finally { m.act.disabled = false; }
     }
   });
@@ -7749,7 +7749,7 @@ async function dmMenu(cv, inChat) {
     { icon: "edit", label: "Nickname", fn: () => nicknameModal(cv) },
     hidden ? { icon: "eyeoff", label: "Unhide chat", fn: () => {
       sb.from("dm_mutes").delete().eq("owner_id", sbUser.id).eq("target_id", cv.other).then(({ error }) => {
-        if (error) { toast("Couldn't unhide chat"); return; }
+        if (error) { toast("Couldn't unhide the chat"); return; }
         dmHideSet.delete(cv.other); refreshBadge(); if (!inChat) render(); toast("Chat unhidden");
       });
     } } : { icon: "bellOff", label: muted ? "Unmute messages" : "Mute messages", fn: () => {
@@ -7757,13 +7757,13 @@ async function dmMenu(cv, inChat) {
       const setMute = async (ms, label) => {
         const until = ms ? new Date(Date.now() + ms).toISOString() : null;
         const { error } = await sb.from("dm_mutes").upsert({ owner_id: sbUser.id, target_id: cv.other, until_at: until, hidden: false }, { onConflict: "owner_id,target_id" });
-        if (error) { toast("Couldn't update mute"); return; }
+        if (error) { toast("Couldn't change the mute"); return; }
         dmMuteSet.set(cv.other, ms ? Date.now() + ms : 0);
         done(); toast("Messages muted " + label);
       };
       if (muted) {
         sb.from("dm_mutes").delete().eq("owner_id", sbUser.id).eq("target_id", cv.other).then(({ error }) => {
-          if (error) { toast("Couldn't update mute"); return; }
+          if (error) { toast("Couldn't change the mute"); return; }
           dmMuteSet.delete(cv.other); done(); toast("Messages unmuted");
         });
         return;
@@ -7779,7 +7779,7 @@ async function dmMenu(cv, inChat) {
     } },
     hidden ? null : { icon: "eyeoff", label: "Hide chat", fn: async () => {
       const { error } = await sb.from("dm_mutes").upsert({ owner_id: sbUser.id, target_id: cv.other, until_at: null, hidden: true }, { onConflict: "owner_id,target_id" });
-      if (error) { toast("Couldn't hide chat"); return; }
+      if (error) { toast("Couldn't hide the chat"); return; }
       dmHideSet.add(cv.other); dmMuteSet.delete(cv.other);
       refreshBadge();
       if (inChat) back(); else render();
@@ -7801,7 +7801,7 @@ function nicknameModal(cv) {
         ? sb.from("nicknames").upsert({ owner_id: sbUser.id, target_id: cv.other, nickname: v })
         : sb.from("nicknames").delete().eq("owner_id", sbUser.id).eq("target_id", cv.other);
       const { error } = await q;
-      if (error) { toast("Couldn't save nickname"); return; }
+      if (error) { toast("Couldn't save the nickname"); return; }
       if (v) nickMap.set(cv.other, v); else nickMap.delete(cv.other);
       cacheWrite("nicks:" + sbUser.id, Object.fromEntries(nickMap));
       close();
@@ -7813,7 +7813,7 @@ function nicknameModal(cv) {
 async function deleteChat(cv, inChat) {
   // only this person's view is cleared: the messages stay for the other person
   const { error } = await sb.rpc("clear_chat", { p_other: cv.other });
-  if (error) { toast("Couldn't delete chat"); return; }
+  if (error) { toast("Couldn't delete the chat"); return; }
   socialAt = 0; inboxStale(); threadRuns.clear();
   await loadSocial(true);
   try { localStorage.removeItem(CACHE_PFX + "thread:" + sbUser.id + ":" + cv.other); } catch (e) {}
@@ -8210,7 +8210,7 @@ function accountV() {
         if (here) { toast("This is the browser you are using"); return; }
         sheet([{ icon: "usercut", label: "Log out of this device", danger: true, fn: async () => {
           const { error } = await sb.from("devices").update({ revoked: true }).eq("id", k.id);
-          toast(error ? "Could not log it out. Try again" : "It'll log out next time it opens");
+          toast(error ? "Could not log it out. Try again" : "It'll be logged out next time it opens");
           load();
         } }, { label: "Cancel", cancel: true }], k.name || "");
       }));

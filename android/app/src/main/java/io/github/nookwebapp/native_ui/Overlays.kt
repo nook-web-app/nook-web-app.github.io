@@ -36,18 +36,21 @@ import kotlinx.coroutines.launch
 val Snappy = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
 @Composable
-private fun Scrim(visible: Boolean, onTap: () -> Unit) {
+fun Scrim(visible: Boolean, onTap: () -> Unit) {
     val c = LocalNook.current
     AnimatedVisibility(visible, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
         Box(Modifier.fillMaxSize().background(c.scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onTap))
     }
 }
 
+// how a sheet comes and goes: the new look keeps the old sheet but moves it with its own curves
+fun sheetIn() = if (Look.fresh) slideInVertically(tween(Mo.UP - 80, easing = Mo.decel)) { it } else slideInVertically(tween(220, easing = Snappy)) { it }
+fun sheetOut() = if (Look.fresh) slideOutVertically(tween(Mo.DOWN - 50, easing = Mo.accel)) { it } else slideOutVertically(tween(160)) { it }
+
 // .sheet: slides up from the bottom, 8dp from the edges, with the grab handle, an optional title, the rows and Cancel.
 // What a row does runs once the sheet has slid away, like in the web app (so a row that opens another sheet slides that one in).
 @Composable
 fun SheetHost(app: AppState) {
-    if (Look.fresh) { FreshSheetHost(app); return }
     val c = LocalNook.current
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf<SheetSpec?>(null) }
@@ -56,7 +59,7 @@ fun SheetHost(app: AppState) {
     Scrim(app.sheet != null) { app.closeSheet() }
     // the sheet sits on top of the keyboard when one is open, never under it
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(app.sheet != null, enter = slideInVertically(tween(220, easing = Snappy)) { it }, exit = slideOutVertically(tween(160)) { it }) {
+        AnimatedVisibility(app.sheet != null, enter = sheetIn(), exit = sheetOut()) {
             val spec = shown ?: return@AnimatedVisibility
             var drag by remember(spec) { mutableFloatStateOf(0f) }
             val close: (() -> Unit) -> Unit = { then -> app.closeSheet(); scope.launch { delay(170); then() } }
@@ -404,14 +407,13 @@ fun PickBtn(modifier: Modifier, icon: Dp = 18.dp, onClick: () -> Unit) {
 // .sheet.warn: a notice that has to be read; the button may wait a few seconds before it can be pressed
 @Composable
 fun WarnHost(app: AppState) {
-    if (Look.fresh) { FreshWarnHost(app); return }
     val c = LocalNook.current
     val w = app.warns.firstOrNull()
     var shown by remember { mutableStateOf<Warn?>(null) }
     if (w != null) shown = w
     Scrim(w != null) {}
     Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(w != null, enter = slideInVertically(tween(220, easing = Snappy)) { it }, exit = slideOutVertically(tween(160)) { it }) {
+        AnimatedVisibility(w != null, enter = sheetIn(), exit = sheetOut()) {
             val x = shown ?: return@AnimatedVisibility
             var left by remember(x) { mutableIntStateOf(x.wait) }
             LaunchedEffect(x) { while (left > 0) { delay(1000); left-- } }

@@ -272,10 +272,6 @@ fun LazyListScope.mediaTiles(app: AppState, posts: List<LPost>) {
 @Composable
 fun GhostIcon(icon: String, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LocalNook.current
-    if (Look.fresh) {
-        Box(Modifier.size(34.dp).alpha(if (enabled) 1f else 0.45f).clip(CircleShape).background(if (c.dark) c.bg3 else c.bg2).pressTap(CircleShape, enabled, onClick), contentAlignment = Alignment.Center) { NIcon(icon, 18.dp, c.fg) }
-        return
-    }
     val shape = RoundedCornerShape(Rad.pill)
     Box(Modifier.height(32.dp).alpha(if (enabled) 1f else 0.45f).clip(shape).border(1.dp, c.line, shape).pressTap(shape, enabled, onClick).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { NIcon(icon, 20.dp, c.fg) }
 }

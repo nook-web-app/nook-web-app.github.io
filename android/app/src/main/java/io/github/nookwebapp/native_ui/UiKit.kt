@@ -326,8 +326,8 @@ fun Empty(icon: String?, text: String, iconSize: Dp = 56.dp, button: (@Composabl
         val head = if (i > 0) text.substring(0, i) else if (text.endsWith("...")) text else text.removeSuffix(".")
         val rest = if (i > 0) text.substring(i + 2) else null
         Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (icon != null) Box(Modifier.size(84.dp).clip(CircleShape).background(c.accent.copy(alpha = if (c.dark) 0.16f else 0.1f)), contentAlignment = Alignment.Center) { NIcon(icon, 36.dp, c.accent) }
-            T(head, 17.sp, FontWeight.SemiBold, c.fg, align = TextAlign.Center, modifier = Modifier.padding(top = if (icon != null) 20.dp else 0.dp).widthIn(max = maxW + 40.dp))
+            if (icon != null) NIcon(icon, iconSize, c.muted, modifier = Modifier.alpha(0.8f))
+            T(head, 17.sp, FontWeight.SemiBold, c.fg, align = TextAlign.Center, modifier = Modifier.padding(top = if (icon != null) 16.dp else 0.dp).widthIn(max = maxW + 40.dp))
             if (rest != null) T(rest, Fs.base, color = c.muted, align = TextAlign.Center, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp).widthIn(max = maxW))
             if (button != null) Box(Modifier.padding(top = 20.dp)) { button() }
         }
@@ -391,18 +391,16 @@ fun SRow(icon: (@Composable () -> Unit)?, title: String, sub: String? = null, da
         val lead = icon != null || fi != null
         Row(
             Modifier.fillMaxWidth().probe("srow:$title").pressTint(onClick = onClick).drawBehind {
-                if (!last) { val x = (if (lead) 62 else 16).dp.toPx(); drawRect(c.line, Offset(x, size.height - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width - x, 1.dp.toPx())) }
+                if (!last) { val x = (if (lead) 52 else 16).dp.toPx(); drawRect(c.line, Offset(x, size.height - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width - x, 1.dp.toPx())) }
             }.heightIn(min = 58.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (fi != null || tile != null) Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tile ?: c.accent), contentAlignment = Alignment.Center) {
-                if (fi != null) NIcon(fi, 18.dp, Color.White) else CompositionLocalProvider(LocalContentColor provides Color.White) { icon?.invoke() }
-            } else if (icon != null) CompositionLocalProvider(LocalContentColor provides if (danger) c.danger else c.muted) { icon() }
+            if (icon != null) CompositionLocalProvider(LocalContentColor provides if (danger) c.danger else c.muted) { icon() }
+            else if (fi != null) NIcon(fi, 22.dp, if (danger) c.danger else c.muted)
             Column(Modifier.weight(1f)) {
                 T(title, 15.5.sp, FontWeight.Medium, col, maxLines = 1, modifier = Modifier.probe("srow-b:$title"))
                 if (!sub.isNullOrEmpty()) T(sub, 13.sp, color = c.muted, maxLines = 1, modifier = Modifier.probe("srow-sub:$title").padding(top = 1.dp))
             }
-            if (chevron) Chev()
         }
         return
     }

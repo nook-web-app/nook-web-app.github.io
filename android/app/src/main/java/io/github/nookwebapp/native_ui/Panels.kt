@@ -85,11 +85,10 @@ fun ComposePanel(app: AppState, o: Panel.Compose) {
         }
     }, foot = {
         // .cfoot: the camera and gallery buttons in the accent color, dimmed once four photos are in
-        if (Look.fresh) Row(Modifier.fillMaxWidth().lineAbove(c.line).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (Look.fresh) Row(Modifier.fillMaxWidth().lineAbove(c.line).padding(start = 16.dp, end = 16.dp).vpad(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // the new look: the photo buttons on soft accent circles, and how much room is left once the post gets long
-            listOf("camera" to { picker.camera() }, "image" to { picker.gallery() }).forEach { (ic, fn) ->
-                Box(Modifier.size(42.dp).alpha(if (full) 0.4f else 1f).clip(CircleShape).background(c.accent.copy(alpha = 0.12f)).pressTap(CircleShape, !full) { fn() }, contentAlignment = Alignment.Center) { NIcon(ic, 21.dp, c.accent) }
-            }
+            IB("camera", tint = c.accent, enabled = !full) { picker.camera() }
+            IB("image", tint = c.accent, enabled = !full) { picker.gallery() }
             Spacer(Modifier.weight(1f))
             if (text.length > 4000) T((5000 - text.length).toString(), Fs.sm, FontWeight.SemiBold, if (text.length > 4900) c.danger else c.muted)
             if (imgs.isNotEmpty()) T(imgs.size.toString() + " of 4 photos", Fs.sm, color = c.muted)

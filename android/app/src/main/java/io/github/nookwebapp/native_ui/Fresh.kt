@@ -414,44 +414,50 @@ private fun FreshSheetRow(i: SheetItem, onClick: () -> Unit) {
 // the menu (the button at the top left): it rises from the bottom like every other menu. The account on top, then the places.
 @Composable
 fun FreshMenu(app: AppState) {
+    // the menu rises from the bottom like every other menu, in the old sheet's style: you on top, then the places
     val c = LocalNook.current
     val pr = app.store.profile
     val scope = rememberCoroutineScope()
-    FreshScrim(app.drawer) { app.drawer = false }
+    Scrim(app.drawer) { app.drawer = false }
     Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(app.drawer, enter = freshSheetIn, exit = freshSheetOut) {
+        AnimatedVisibility(app.drawer, enter = sheetIn(), exit = sheetOut()) {
             var drag by remember { mutableFloatStateOf(0f) }
-            val density = androidx.compose.ui.platform.LocalDensity.current
             val go = { r: Route -> app.drawer = false; scope.launch { delay(200); if (app.rootRoute != r || app.stack.size > 1) app.root(r) } }
-            SheetSurface(Modifier.padding(horizontal = 10.dp).padding(bottom = 10.dp).offset { IntOffset(0, drag.toInt()) }) {
-                Grab({ dy -> drag = (drag + dy).coerceAtLeast(0f) }, { if (drag > with(density) { 80.dp.toPx() }) app.drawer = false else drag = 0f })
+            val shape = RoundedCornerShape(Rad.sheet)
+            Column(
+                Modifier.padding(8.dp).widthIn(max = 584.dp).fillMaxWidth().offset { IntOffset(0, drag.toInt()) }
+                    .clip(shape).background(c.bg).border(1.dp, c.line, shape)
+                    .clickable(remember { MutableInteractionSource() }, null) {}
+                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().pointerInput(Unit) {
+                        detectVerticalDragGestures(onDragEnd = { if (drag > 70.dp.toPx()) app.drawer = false else drag = 0f }) { _, dy -> drag = (drag + dy).coerceAtLeast(0f) }
+                    }.vpad(10.dp, 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size(38.dp, 4.dp).clip(RoundedCornerShape(Rad.xs)).background(c.line)) }
                 Row(
-                    Modifier.padding(horizontal = 10.dp).fillMaxWidth().pressTint(RoundedCornerShape(20.dp)) { go(Route.Profile) }.padding(horizontal = 10.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().pressBg(RoundedCornerShape(Rad.m)) { go(Route.Profile) }.padding(horizontal = 14.dp).vpad(10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    MyAvatar(50.dp)
+                    MyAvatar(44.dp)
                     Column(Modifier.weight(1f)) {
-                        T(pr.name.ifEmpty { "@" + pr.handle }, Fs.xl, FontWeight.Bold, maxLines = 1)
+                        T(pr.name.ifEmpty { "@" + pr.handle }, Fs.lg, FontWeight.Bold, maxLines = 1)
                         T("@" + pr.handle, Fs.md, color = c.muted, maxLines = 1)
                     }
-                    Chev()
                 }
-                Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().height(1.dp).background(c.line))
-                val places = listOfNotNull(
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.line))
+                listOfNotNull(
                     if (zOn()) Triple("zen", "Zenith", Route.Zen) else null,
                     Triple("search", "Search", Route.Search), Triple("list", "Lists", Route.Lists), Triple("sliders", "Settings", Route.Settings),
-                )
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    places.forEach { (icon, label, r) ->
-                        val here = app.rootRoute == r && app.stack.size == 1
-                        val shape = RoundedCornerShape(22.dp)
-                        Column(
-                            Modifier.weight(1f).clip(shape).background(if (here) c.accent.copy(alpha = 0.13f) else c.fg.copy(alpha = 0.05f)).pressTint(shape) { go(r) }.padding(vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            if (icon == "zen") ZenAv(30.dp) else NIcon(icon, 26.dp, if (here) c.accent else c.fg)
-                            T(label, Fs.md, FontWeight.SemiBold, if (here) c.accent else c.fg, maxLines = 1)
-                        }
+                ).forEach { (icon, label, r) ->
+                    val here = app.rootRoute == r && app.stack.size == 1
+                    Row(
+                        Modifier.fillMaxWidth().pressBg(RoundedCornerShape(Rad.m)) { go(r) }.padding(horizontal = 14.dp).vpad(12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { if (icon == "zen") ZenAv(26.dp) else NIcon(icon, 20.dp, c.accent) }
+                        T(label, Fs.lg, if (here) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
@@ -531,7 +537,7 @@ fun FreshUpdateHost(app: AppState) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconCircle("download", 34.dp, c.accent, c.accent.copy(alpha = 0.14f), 18.dp)
+                    NIcon("download", 20.dp, c.accent)
                     T(app.updPhase, Fs.md, FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)
                     if (v >= 0f) T((v * 100).toInt().toString() + "%", Fs.md, FontWeight.SemiBold, c.muted)
                 }

@@ -42,6 +42,24 @@ fun NookApp(app: AppState) {
                 if (Look.fresh) activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(c.bg.toArgb()))
                 onDispose { }
             }
+            // the new look fills the whole screen: the phone's top and bottom bars hide (a swipe from an edge shows them for a moment),
+            // and the page runs under the camera cutout with only the cutout's own room kept free
+            val full = Look.fresh
+            DisposableEffect(full) {
+                val w = activity?.window
+                if (w != null) {
+                    val ctl = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                    if (android.os.Build.VERSION.SDK_INT >= 28) w.attributes = w.attributes.apply {
+                        layoutInDisplayCutoutMode = if (full) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    }
+                    if (full) {
+                        ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    } else ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                }
+                onDispose { }
+            }
             // screenshots and screen recordings are blocked only inside a chat with another person; one's own chats on this
             // phone (notes, also the ones Zenith answers in) and every other page stay free to capture
             val top = app.top
@@ -59,7 +77,7 @@ fun NookApp(app: AppState) {
                     if (now - lastBack < 2000) activity?.finish() else { lastBack = now; app.say("Swipe again to leave") }
                 }
             }
-            Box(Modifier.fillMaxSize().background(c.bg)) {
+            Box(Modifier.fillMaxSize().background(c.bg).then(if (Look.fresh) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top)) else Modifier)) {
                 // the new look: while a settings screen slides in over the page, the page moves a little to the left and dims, like it
                 // does under another page
                 val pushK = androidx.compose.animation.core.animateFloatAsState(if (Look.fresh && app.panels.any { panelPush(it) }) 1f else 0f, tween(Mo.PUSH, easing = Mo.std), label = "push")

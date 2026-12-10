@@ -23,6 +23,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var app: AppState
     // loads the saved state off the main thread, then builds the app
     private val boot = kotlinx.coroutines.MainScope()
+
+    // the new look keeps the phone's bars hidden when the app comes back (a dialog or another app can bring them back)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && Look.fresh) androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    }
     private var closeRt: Runnable? = null
 
     // the phone asks once whether Nook may show notifications; a yes turns them on

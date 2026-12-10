@@ -2169,7 +2169,8 @@ function chatV() {
   if (!sbUser) { inboxN = 0; showEmpty(); }
   const mine = S.chats.slice().sort((a, b) => lastT(b) - lastT(a)).map(c => {
     const last = c.msgs[c.msgs.length - 1];
-    return h("div", { class: "lrow", onclick: () => go({ r: "conv", id: c.id }) }, avatar(48), h("div", { class: "nm" }, h("b", {}, c.name), h("span", { class: "sub" }, last ? last.text || (last.rpost || last.zpost ? "Shared a post" : "Sent a photo") : "No messages yet")), last ? h("span", { class: "time" }, ago(last.t)) : null);
+    // Zenith's chat (synced from the phone app under its fixed id) shows his picture, not one's own
+    return h("div", { class: "lrow", onclick: () => go({ r: "conv", id: c.id }) }, c.id === "5e417700-0000-4000-8000-000000000001" ? zenAv(48) : avatar(48), h("div", { class: "nm" }, h("b", {}, c.name), h("span", { class: "sub" }, last ? last.text || (last.rpost || last.zpost ? "Shared a post" : "Sent a photo") : "No messages yet")), last ? h("span", { class: "time" }, ago(last.t)) : null);
   });
   main.append(...mine);
   fab("plus", "New chat", newChat);

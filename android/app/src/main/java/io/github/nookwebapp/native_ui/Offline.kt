@@ -19,7 +19,7 @@ fun OfflineHost(app: AppState) {
     if (!app.offline) return
     val c = LocalNook.current
     Column(
-        Modifier.fillMaxSize().background(c.bg).pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding().navigationBarsPadding().padding(24.dp),
+        Modifier.fillMaxSize().background(c.bg).pointerInput(Unit) { detectTapGestures { } }.topSafe().navigationBarsPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
     ) {
         NIcon("cloudOff", 56.dp, c.muted)

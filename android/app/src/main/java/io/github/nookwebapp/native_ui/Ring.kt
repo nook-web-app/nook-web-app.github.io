@@ -163,7 +163,7 @@ fun RingScreen(app: Boolean, onAnswer: () -> Unit, onDecline: () -> Unit, still:
     val pulse by inf.animateFloat(1f, 1.1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "pulse")
     val rise by animateFloatAsState(if (shown) 1f else 0f, tween(450), label = "rise")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0E1620), c.bg)))) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().topSafe().navigationBarsPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(56.dp))
             T("Incoming call", Fs.base, color = c.muted)
             Spacer(Modifier.height(10.dp))

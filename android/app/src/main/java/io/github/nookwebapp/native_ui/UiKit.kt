@@ -90,6 +90,11 @@ fun Modifier.tap(shape: androidx.compose.ui.graphics.Shape? = null, enabled: Boo
 fun Modifier.tapHold(onClick: () -> Unit, onLong: () -> Unit): Modifier =
     this.combinedClickable(TapSource, null, onClick = onClick, onLongClick = onLong)
 
+// the room kept at the top of a page: the phone's status bar, or in the new look (full screen, the bar hidden) a little
+// room of its own so nothing touches the top edge; the backgrounds and scrims still run up to the edge
+@Composable
+fun Modifier.topSafe(): Modifier = if (Look.fresh) this.padding(top = 14.dp) else this.statusBarsPadding()
+
 // a hold anywhere on a message or a post opens its menu, whatever part is under the finger: the hold is watched before
 // any part of it sees the touch, and once it fires the rest of that touch is used up, so the part held does not open too
 fun Modifier.holdAll(key: Any?, onLong: () -> Unit): Modifier = this.pointerInput(key) {

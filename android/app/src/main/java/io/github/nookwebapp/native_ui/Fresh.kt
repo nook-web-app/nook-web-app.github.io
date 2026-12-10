@@ -578,7 +578,7 @@ fun FreshZCardHost(app: AppState) {
     FreshScrim(app.zcard != null) { app.zcard = null }
     AnimatedVisibility(vis, enter = freshPanelEnter(false), exit = freshPanelExit(false)) {
         val z = shown ?: return@AnimatedVisibility
-        Box(Modifier.fillMaxSize().background(LocalNook.current.bg).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding()) {
+        Box(Modifier.fillMaxSize().background(LocalNook.current.bg).clickable(remember { MutableInteractionSource() }, null) {}.topSafe().navigationBarsPadding()) {
             Modal("Post", "Close", top = true, onCancel = { app.zcard = null }, onAction = { app.zcard = null }) { ZCard(z, big = true) }
         }
     }

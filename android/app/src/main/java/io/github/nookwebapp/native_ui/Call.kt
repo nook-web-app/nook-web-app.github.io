@@ -260,7 +260,7 @@ class CallCardActivity : ComponentActivity() {
                     CallCard(app, s, onOpen = {
                         startActivity(Intent(this@CallCardActivity, MainActivity::class.java).putExtra("open", "call").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         finish()
-                    }, onEnd = { app.endCall(); finish() }, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding())
+                    }, onEnd = { app.endCall(); finish() }, modifier = Modifier.align(Alignment.TopCenter).topSafe())
                 }
             }
         }
@@ -345,7 +345,7 @@ private fun CallBody(app: AppState, p: Panel.Call, s: CallSession) {
 
     // the gradient fills the whole screen, behind the status bar and the navigation bar too
     Box(Modifier.fillMaxSize().background(CALL_BG)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().topSafe().navigationBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // top: close the screen (the call goes on), the test label, captions
             Row(Modifier.fillMaxWidth().padding(top = 12.dp).rise(shown, 0), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(c.bg2).pressTap(CircleShape) { app.closePanel(p) }, contentAlignment = Alignment.Center) {
@@ -483,7 +483,7 @@ fun CallHost(app: AppState) {
     }
     AnimatedVisibility(app.callCard && !inPanel && !s.ending, enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { -it / 3 }, exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { -it / 3 }) {
         Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(remember { MutableInteractionSource() }, null) { app.callCard = false }) {
-            CallCard(app, s, onOpen = { app.callCard = false; app.openCall() }, onEnd = { app.callCard = false; app.endCall() }, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding())
+            CallCard(app, s, onOpen = { app.callCard = false; app.openCall() }, onEnd = { app.callCard = false; app.endCall() }, modifier = Modifier.align(Alignment.TopCenter).topSafe())
         }
     }
 }

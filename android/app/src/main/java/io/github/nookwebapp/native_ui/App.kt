@@ -77,14 +77,13 @@ fun NookApp(app: AppState) {
                     if (now - lastBack < 2000) activity?.finish() else { lastBack = now; app.say("Swipe again to leave") }
                 }
             }
-            // the new look: a little room at the top edge (less than the camera's bar took), so the page does not touch it
-            Box(Modifier.fillMaxSize().background(c.bg).then(if (Look.fresh) Modifier.padding(top = 14.dp) else Modifier)) {
+            Box(Modifier.fillMaxSize().background(c.bg)) {
                 // the new look: while a settings screen slides in over the page, the page moves a little to the left and dims, like it
                 // does under another page
                 val pushK = androidx.compose.animation.core.animateFloatAsState(if (Look.fresh && app.panels.any { panelPush(it) }) 1f else 0f, tween(Mo.PUSH, easing = Mo.std), label = "push")
                 val dimK = if (c.dark) 0.5f else 0.16f
                 Column(Modifier.fillMaxSize().then(if (!Look.fresh) Modifier else Modifier.graphicsLayer { translationX = -size.width * 0.25f * pushK.value }
-                    .drawWithContent { drawContent(); val k = pushK.value; if (k > 0f) drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = dimK * k)) }).statusBarsPadding().imePadding()) {
+                    .drawWithContent { drawContent(); val k = pushK.value; if (k > 0f) drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = dimK * k)) }).topSafe().imePadding()) {
                     val slide = with(LocalDensity.current) { 14.dp.roundToPx() }
                     AnimatedContent(
                         app.top to app.stack.size, Modifier.weight(1f), label = "page",

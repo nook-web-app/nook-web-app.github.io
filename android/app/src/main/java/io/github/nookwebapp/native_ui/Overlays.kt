@@ -123,7 +123,7 @@ fun DrawerHost(app: AppState) {
     AnimatedVisibility(app.drawer, enter = slideInHorizontally(tween(260, easing = Snappy)) { -it }, exit = slideOutHorizontally(tween(200)) { -it }) {
         Column(
             Modifier.fillMaxHeight().width(w).background(c.bg).lineRight(c.line).clickable(remember { MutableInteractionSource() }, null) {}
-                .statusBarsPadding().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
+                .topSafe().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
         ) {
             MyAvatar(56.dp)
             T(pr.name.ifEmpty { "@" + pr.handle }, Fs.x2, FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
@@ -203,7 +203,7 @@ fun PanelHost(app: AppState) {
                 val c = LocalNook.current
                 // the call screen draws behind the status bar and the navigation bar itself; the other panels sit between them
                 val edge = if (p is Panel.Call) Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {}
-                else (if (push) Modifier.drawBehind { edgeShadow(c.dark) } else Modifier).fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding()
+                else (if (push) Modifier.drawBehind { edgeShadow(c.dark) } else Modifier).fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.topSafe().navigationBarsPadding().imePadding()
                 CompositionLocalProvider(LocalPanelPush provides push) { Box(edge) {
                     when (p) {
                         is Panel.Compose -> ComposePanel(app, p)
@@ -377,12 +377,12 @@ fun ViewerHost(app: AppState) {
                     Pic(v.imgs[i], Modifier.fillMaxWidth().then(d.let { sz -> if (sz != null) Modifier.aspectRatio(sz.first.toFloat() / sz.second) else Modifier }).clickable(remember { MutableInteractionSource() }, null) {}, want = 2048, scale = androidx.compose.ui.layout.ContentScale.Fit)
                 }
             }
-            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).pressTap(CircleShape) { app.viewer = null }, contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.TopEnd).topSafe().padding(12.dp).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).pressTap(CircleShape) { app.viewer = null }, contentAlignment = Alignment.Center) {
                 NIcon("close", 22.dp, Color.White)
             }
             // a photo of one's own message can be deleted from the viewer
             val del = v.del
-            if (del != null) Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).pressTap(CircleShape) {
+            if (del != null) Box(Modifier.align(Alignment.TopStart).topSafe().padding(12.dp).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).pressTap(CircleShape) {
                 app.confirm("Delete this photo?", "Delete") { app.scope.launch {
                     val at = pager.currentPage
                     if (del(at)) {
@@ -451,7 +451,7 @@ fun PostLockedHost(app: AppState) {
 fun ZCardHost(app: AppState) {
     if (Look.fresh) { FreshZCardHost(app); return }
     val z = app.zcard ?: return
-    Box(Modifier.fillMaxSize().background(LocalNook.current.bg).statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(LocalNook.current.bg).topSafe().navigationBarsPadding()) {
         Modal("Post", "Close", top = true, onCancel = { app.zcard = null }, onAction = { app.zcard = null }) { ZCard(z, big = true) }
     }
 }

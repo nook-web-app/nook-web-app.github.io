@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.shadow
 import kotlin.math.roundToInt
 
 // Small building blocks that match the web app's CSS classes one to one (the class name is in each comment).
@@ -184,6 +185,16 @@ fun Bar(title: String, left: (@Composable () -> Unit)? = null, right: (@Composab
     val app = LocalApp.current
     val page = LocalPage.current
     val scope = rememberCoroutineScope()
+    if (Look.fresh) {
+        // a first page has its name big on the left (next to the menu button), a page further in a smaller name after the back arrow
+        val root = page <= 1
+        Row(Modifier.fillMaxWidth().height(58.dp).tap { scope.launch { app.listStateFor(page).toTop() } }.padding(start = if (left != null) 6.dp else 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            left?.invoke()
+            T(title, if (root) 23.sp else 18.sp, if (root) FontWeight.Bold else FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = if (left != null) 6.dp else 0.dp), maxLines = 1, letterSpacing = if (root) (-0.4).sp else (-0.1).sp)
+            right?.invoke()
+        }
+        return
+    }
     // a tap anywhere on the bar (the buttons keep their own taps) brings the page back to its top
     Row(Modifier.fillMaxWidth().height(54.dp).tap { scope.launch { app.listStateFor(page).toTop() } }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(44.dp).offset(x = (-10).dp), contentAlignment = Alignment.CenterStart) { left?.invoke() }
@@ -197,6 +208,19 @@ fun Bar(title: String, left: (@Composable () -> Unit)? = null, right: (@Composab
 @Composable
 fun Top(content: @Composable ColumnScope.() -> Unit) {
     val c = LocalNook.current
+    if (Look.fresh) {
+        val app = LocalApp.current
+        val page = LocalPage.current
+        val st = app.listStateFor(page)
+        val isSettings = app.stack.getOrNull(page - 1) == Route.Settings
+        val scrolled by remember(st, isSettings) { derivedStateOf { st.firstVisibleItemIndex > 0 || st.firstVisibleItemScrollOffset > 0 || (isSettings && app.settingsScroll.value > 0) } }
+        val a by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 1f else 0f, androidx.compose.animation.core.tween(200), label = "topline")
+        Column(Modifier.fillMaxWidth().background(c.bg).drawWithContent {
+            drawContent()
+            if (a > 0f) { val w = 1.dp.toPx(); drawRect(c.line.copy(alpha = c.line.alpha * a), Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w)) }
+        }, content = content)
+        return
+    }
     Column(Modifier.fillMaxWidth().background(c.bg).lineBelow(c.line), content = content)
 }
 
@@ -205,6 +229,7 @@ fun Top(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun Tabs(items: List<String>, selected: Int, scroll: Boolean = false, onSelect: (Int) -> Unit) {
     val c = LocalNook.current
+    if (Look.fresh) { FreshTabs(items, selected, onSelect); return }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth - 32.dp
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -233,10 +258,49 @@ fun Tabs(items: List<String>, selected: Int, scroll: Boolean = false, onSelect: 
     }
 }
 
+// the tabs of the new look: the names change colour, and one rounded line under the chosen name glides to the next one
+@Composable
+private fun FreshTabs(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val c = LocalNook.current
+    val at by androidx.compose.animation.core.animateFloatAsState(selected.toFloat(), androidx.compose.animation.core.spring(0.82f, 380f), label = "tabs")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = maxWidth - 24.dp
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+            androidx.compose.ui.layout.Layout(content = {
+                items.forEachIndexed { i, t ->
+                    val col by androidx.compose.animation.animateColorAsState(if (i == selected) c.fg else c.muted, androidx.compose.animation.core.tween(200), label = "tab")
+                    Box(Modifier.tap { onSelect(i) }.padding(horizontal = 14.dp).padding(top = 12.dp, bottom = 15.dp), contentAlignment = Alignment.Center) {
+                        T(t, Fs.base, FontWeight.SemiBold, col, maxLines = 1)
+                    }
+                }
+                Box(Modifier.clip(RoundedCornerShape(2.dp)).background(c.accent))
+            }) { ms, cons ->
+                val tabs = ms.dropLast(1)
+                val natural = tabs.map { it.maxIntrinsicWidth(cons.maxHeight) }
+                val extra = ((room.roundToPx() - natural.sum()).coerceAtLeast(0)).toFloat() / tabs.size
+                var acc = 0f
+                val xs = IntArray(tabs.size); val ws = IntArray(tabs.size)
+                val ps = tabs.mapIndexed { i, m -> xs[i] = acc.roundToInt(); acc += natural[i] + extra; ws[i] = acc.roundToInt() - xs[i]; m.measure(androidx.compose.ui.unit.Constraints.fixedWidth(ws[i])) }
+                val h = ps.maxOf { it.height }
+                // the line is as wide as the name under it, and on its way it takes the width of both names in turn
+                val pad = 28.dp.roundToPx()
+                val lo = at.toInt().coerceIn(0, tabs.size - 1); val hi = (lo + 1).coerceAtMost(tabs.size - 1); val f = (at - lo).coerceIn(0f, 1f)
+                fun cx(i: Int) = xs[i] + ws[i] / 2f
+                fun tw(i: Int) = (natural[i] - pad).toFloat().coerceAtLeast(12.dp.toPx())
+                val iw = (tw(lo) + (tw(hi) - tw(lo)) * f).roundToInt()
+                val ix = (cx(lo) + (cx(hi) - cx(lo)) * f - iw / 2f).roundToInt()
+                val ind = ms.last().measure(androidx.compose.ui.unit.Constraints.fixed(iw, 3.dp.roundToPx()))
+                layout(xs.last() + ws.last(), h) { ps.forEachIndexed { i, pl -> pl.place(xs[i], 0) }; ind.place(ix, h - ind.height) }
+            }
+        }
+    }
+}
+
 // .pri: the filled pill, .ghost: the outlined pill, .fbtn: the light pill used for Follow
 enum class Btn { Pri, Ghost, F, FOn }
 @Composable
 fun Pill(label: String, kind: Btn = Btn.Pri, small: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    if (Look.fresh) { FreshBtn(label, when (kind) { Btn.Pri -> FB.Pri; Btn.F -> FB.Inverse; else -> FB.Tonal }, modifier, small, enabled, onClick = onClick); return }
     val c = LocalNook.current
     val shape = RoundedCornerShape(Rad.pill)
     val (bg, fg) = when (kind) { Btn.Pri -> c.fill to c.on; Btn.Ghost, Btn.FOn -> Color.Transparent to c.fg; Btn.F -> c.fg to c.bg }
@@ -257,6 +321,18 @@ fun Empty(icon: String?, text: String, iconSize: Dp = 56.dp, button: (@Composabl
     val style = LocalTextStyle.current
     val ch = remember(style) { measurer.measure("0".repeat(30), style.copy(fontSize = Fs.base)).size.width }
     val maxW = with(androidx.compose.ui.platform.LocalDensity.current) { ch.toDp() }
+    if (Look.fresh) {
+        val i = text.indexOf(". ")
+        val head = if (i > 0) text.substring(0, i) else if (text.endsWith("...")) text else text.removeSuffix(".")
+        val rest = if (i > 0) text.substring(i + 2) else null
+        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon != null) Box(Modifier.size(84.dp).clip(CircleShape).background(c.accent.copy(alpha = if (c.dark) 0.16f else 0.1f)), contentAlignment = Alignment.Center) { NIcon(icon, 36.dp, c.accent) }
+            T(head, 17.sp, FontWeight.SemiBold, c.fg, align = TextAlign.Center, modifier = Modifier.padding(top = if (icon != null) 20.dp else 0.dp).widthIn(max = maxW + 40.dp))
+            if (rest != null) T(rest, Fs.base, color = c.muted, align = TextAlign.Center, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp).widthIn(max = maxW))
+            if (button != null) Box(Modifier.padding(top = 20.dp)) { button() }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (icon != null) NIcon(icon, iconSize, c.muted, modifier = Modifier.alpha(0.8f))
         T(text, color = c.muted, align = TextAlign.Center, modifier = Modifier.widthIn(max = maxW))
@@ -267,6 +343,7 @@ fun Empty(icon: String?, text: String, iconSize: Dp = 56.dp, button: (@Composabl
 // .sec: the small upper case heading of a settings group
 @Composable
 fun Sec(text: String) {
+    if (Look.fresh) { T(text, 13.5.sp, FontWeight.SemiBold, LocalNook.current.muted, Modifier.probe("sec:$text").padding(start = 32.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)); return }
     T(text.uppercase(), Fs.sm, FontWeight.Bold, LocalNook.current.muted, Modifier.probe("sec:$text").padding(horizontal = 16.dp).vpad(18.dp, 6.dp), letterSpacing = (13 * 0.06).sp)
 }
 
@@ -274,6 +351,21 @@ fun Sec(text: String) {
 @Composable
 fun Seg(items: List<String>, selected: Int, modifier: Modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp), onSelect: (Int) -> Unit) {
     val c = LocalNook.current
+    if (Look.fresh) {
+        val at by androidx.compose.animation.core.animateFloatAsState(selected.toFloat(), androidx.compose.animation.core.spring(0.8f, 420f), label = "seg")
+        BoxWithConstraints(modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(Rad.pill)).background(c.bg2).padding(4.dp)) {
+            val w = maxWidth / items.size
+            Box(Modifier.offset(x = w * at).width(w).fillMaxHeight().then(if (c.dark) Modifier else Modifier.shadow(3.dp, RoundedCornerShape(Rad.pill))).clip(RoundedCornerShape(Rad.pill)).background(if (c.dark) Color(0xFF2A3441) else Color.White))
+            Row(Modifier.fillMaxSize()) {
+                items.forEachIndexed { i, t ->
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Rad.pill)).tap { onSelect(i) }, contentAlignment = Alignment.Center) {
+                        T(t, Fs.md, FontWeight.SemiBold, if (i == selected) c.fg else c.muted, maxLines = 1)
+                    }
+                }
+            }
+        }
+        return
+    }
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.pill)).background(c.bg2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { i, t ->
             val on = i == selected
@@ -287,13 +379,33 @@ fun Seg(items: List<String>, selected: Int, modifier: Modifier = Modifier.paddin
 // .group with .srow rows: the rounded settings card
 @Composable
 fun Group(content: @Composable ColumnScope.() -> Unit) {
+    if (Look.fresh) { Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LocalNook.current.bg2), content = content); return }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(Rad.m)).background(LocalNook.current.bg2), content = content)
 }
 
 @Composable
-fun SRow(icon: (@Composable () -> Unit)?, title: String, sub: String? = null, danger: Boolean = false, last: Boolean = false, onClick: () -> Unit = {}) {
+fun SRow(icon: (@Composable () -> Unit)?, title: String, sub: String? = null, danger: Boolean = false, last: Boolean = false, tile: Color? = null, fi: String? = null, chevron: Boolean = true, onClick: () -> Unit = {}) {
     val c = LocalNook.current
     val col = if (danger) c.danger else c.fg
+    if (Look.fresh) {
+        val lead = icon != null || fi != null
+        Row(
+            Modifier.fillMaxWidth().probe("srow:$title").pressTint(onClick = onClick).drawBehind {
+                if (!last) { val x = (if (lead) 62 else 16).dp.toPx(); drawRect(c.line, Offset(x, size.height - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width - x, 1.dp.toPx())) }
+            }.heightIn(min = 58.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (fi != null || tile != null) Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tile ?: c.accent), contentAlignment = Alignment.Center) {
+                if (fi != null) NIcon(fi, 18.dp, Color.White) else CompositionLocalProvider(LocalContentColor provides Color.White) { icon?.invoke() }
+            } else if (icon != null) CompositionLocalProvider(LocalContentColor provides if (danger) c.danger else c.muted) { icon() }
+            Column(Modifier.weight(1f)) {
+                T(title, 15.5.sp, FontWeight.Medium, col, maxLines = 1, modifier = Modifier.probe("srow-b:$title"))
+                if (!sub.isNullOrEmpty()) T(sub, 13.sp, color = c.muted, maxLines = 1, modifier = Modifier.probe("srow-sub:$title").padding(top = 1.dp))
+            }
+            if (chevron) Chev()
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().probe("srow:$title").then(if (last) Modifier else Modifier.lineBelow(c.line)).tap(onClick = onClick).padding(horizontal = 16.dp).vpad(14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -310,6 +422,18 @@ fun SRow(icon: (@Composable () -> Unit)?, title: String, sub: String? = null, da
 @Composable
 fun LRow(lead: @Composable () -> Unit, title: String, sub: String? = null, time: String? = null, trail: (@Composable () -> Unit)? = null, subStrong: Boolean = false, onClick: () -> Unit = {}) {
     val c = LocalNook.current
+    if (Look.fresh) {
+        Row(Modifier.fillMaxWidth().pressTint(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            lead()
+            Column(Modifier.weight(1f)) {
+                T(title, 15.5.sp, FontWeight.SemiBold, maxLines = 1)
+                if (sub != null) T(sub, Fs.md, color = if (subStrong) c.fg else c.muted, maxLines = 1, modifier = Modifier.padding(top = 1.dp))
+            }
+            if (time != null) T(time, 12.5.sp, color = c.muted, modifier = Modifier.align(Alignment.Top).padding(top = 3.dp))
+            trail?.invoke()
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().lineBelow(c.line).tap(onClick = onClick).padding(horizontal = 16.dp).vpad(14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -328,14 +452,30 @@ fun LRow(lead: @Composable () -> Unit, title: String, sub: String? = null, time:
 @Composable
 fun Sq(icon: String) {
     val c = LocalNook.current
+    if (Look.fresh) { Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(c.lnk, c.fill))), contentAlignment = Alignment.Center) { NIcon(icon, 22.dp, c.on) }; return }
     Box(Modifier.size(44.dp).clip(RoundedCornerShape(Rad.s)).background(c.accent), contentAlignment = Alignment.Center) { NIcon(icon, 22.dp, c.on) }
 }
 
 // .in: a text field on --bg2 with rounded corners (and the accent outline while it has focus)
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, lines: Int = 1, border: Boolean = false, password: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
+fun Field(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, lines: Int = 1, border: Boolean = false, password: Boolean = false, trailing: (@Composable () -> Unit)? = null, leading: String? = null) {
     val c = LocalNook.current
     var focused by remember { mutableStateOf(false) }
+    if (Look.fresh) {
+        val ring by androidx.compose.animation.animateColorAsState(if (focused) c.accent else Color.Transparent, androidx.compose.animation.core.tween(160), label = "ring")
+        val shape = RoundedCornerShape(16.dp)
+        Row(modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).clip(shape).background(c.bg2).border(1.5.dp, ring, shape).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (leading != null) NIcon(leading, 19.dp, if (focused) c.accent else c.muted)
+            BasicTextField(
+                value, onChange, Modifier.weight(1f).onFocusChanged { focused = it.isFocused }, singleLine = lines == 1, minLines = lines,
+                visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                textStyle = LocalTextStyle.current.copy(color = c.fg, fontSize = 15.5.sp), cursorBrush = SolidColor(c.accent),
+                decorationBox = { inner -> Box { if (value.isEmpty()) T(placeholder, 15.5.sp, color = c.muted); inner() } },
+            )
+            trailing?.invoke()
+        }
+        return
+    }
     val shape = RoundedCornerShape(Rad.s)
     val outline = when { focused -> Modifier.border(2.dp, c.accent, shape); border -> Modifier.border(1.dp, c.line, shape); else -> Modifier }
     // .in: 21 of text, 10 above and below and a 1dp border (see-through unless it is outlined) make it 43 tall

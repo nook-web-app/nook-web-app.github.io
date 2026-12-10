@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -22,7 +23,7 @@ import kotlinx.coroutines.launch
 fun PwField(value: String, onChange: (String) -> Unit, placeholder: String) {
     val c = LocalNook.current
     var show by remember { mutableStateOf(false) }
-    Field(value, onChange, placeholder, border = true, password = !show, trailing = { Box(Modifier.tap { show = !show }) { T(if (show) "Hide" else "Show", Fs.md, FontWeight.SemiBold, c.muted) } })
+    Field(value, onChange, placeholder, border = true, password = !show, leading = if (Look.fresh) "lock" else null, trailing = { Box(Modifier.tap { show = !show }) { T(if (show) "Hide" else "Show", Fs.md, FontWeight.SemiBold, c.muted) } })
 }
 
 @Composable private fun Note(t: String) = T(t, Fs.md, color = LocalNook.current.muted, modifier = Modifier.padding(bottom = 6.dp))
@@ -55,10 +56,21 @@ fun AddAccountPanel(app: AppState, p: Panel) {
         if (e.isEmpty() || pw.isEmpty()) "Enter the email and password"
         else app.on.addAccount(e, pw)?.let { it } ?: run { app.say("Account added"); app.scope.launch { delay(350); app.on.openAccounts() }; null }
     }) {
-        T("Nook", Fs.x3, FontWeight.Bold, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
-        T("Sign in to continue", color = LocalNook.current.muted, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
-        Field(email, { email = it }, "Email", border = true); Gap()
-        PwField(pw, { pw = it }, "Password"); Gap()
+        if (Look.fresh) {
+            // the new look: the same mark and greeting as the sign in page
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                NookMark(56.dp)
+                T("Add an account", 24.sp, FontWeight.Bold, align = TextAlign.Center, letterSpacing = (-0.4).sp, modifier = Modifier.padding(top = 16.dp))
+                T("Sign in to keep it next to this one", color = LocalNook.current.muted, align = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+            }
+            Field(email, { email = it }, "Email", leading = "mail"); Gap()
+            PwField(pw, { pw = it }, "Password"); Gap()
+        } else {
+            T("Nook", Fs.x3, FontWeight.Bold, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+            T("Sign in to continue", color = LocalNook.current.muted, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+            Field(email, { email = it }, "Email", border = true); Gap()
+            PwField(pw, { pw = it }, "Password"); Gap()
+        }
         val form = LocalFormRun.current
         Pill("Sign in", Btn.Pri, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) { form.fire() }
         Gap()
@@ -468,7 +480,7 @@ fun ZenEditPanel(app: AppState, p: Panel) {
                 else app.open(listOf(SheetItem("Choose a photo", "image") { pick.gallery() }, SheetItem("Remove picture", "trash", danger = true) { pfp = null; if (banner == null) blurred = false }, SheetItem("Cancel", cancel = true)), "Picture")
             }
         }
-        Fld("Banner style") { Seg(listOf(if (banner != null) "Custom" else "Default", "Blurred photo"), if (blurred) 1 else 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)) { if (it == 1 && pfp == null && banner == null) app.say("Pick a picture first") else blurred = it == 1 } }
+        Fld("Banner style") { Seg(listOf(if (banner != null) "Custom" else "Default", "Blurred photo"), if (blurred) 1 else 0, if (Look.fresh) Modifier.padding(bottom = 4.dp) else Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)) { if (it == 1 && pfp == null && banner == null) app.say("Pick a picture first") else blurred = it == 1 } }
     }
 }
 

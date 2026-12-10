@@ -98,14 +98,14 @@ fun ChatsScreen() {
             if (zOn() && s.chats.firstOrNull { it.id == ZDM }?.msgs?.isNotEmpty() == true) item(key = "zdm") {
                 val last = s.chats.firstOrNull { it.id == ZDM }?.msgs?.lastOrNull()
                 val sub = when { last == null -> "Say hi"; callLogOf(last.text) != null -> "Call"; last.text.isEmpty() -> "Sent a photo"; else -> last.text }
-                LRow({ ZenAv(48.dp) }, s.chats.firstOrNull { it.id == ZDM }?.name ?: "Zenith", sub, last?.let { ago(it.t) }) { app.zenDm(); app.go(Route.Conv(ZDM)) }
+                LRow({ ZenAv(if (Look.fresh) 52.dp else 48.dp) }, s.chats.firstOrNull { it.id == ZDM }?.name ?: "Zenith", sub, last?.let { ago(it.t) }) { app.zenDm(); app.go(Route.Conv(ZDM)) }
             }
             items(convos, key = { "d" + it.other }) { cv -> ConvoRow(cv) }
             if ((dm.inbox != null || on.me == null) && convos.isEmpty() && s.chats.isEmpty() && inboxFailed) item { Empty("smile", "Couldn't load your chats. Pull to try again, or check the connection.") }
             else if ((dm.inbox != null || on.me == null) && convos.isEmpty() && s.chats.isEmpty()) item { Empty("smile", "Say hi to yourself.") { Pill("New chat") { app.newChat() } } }
             items(local, key = { it.id }) { ch ->
                 val last = ch.msgs.lastOrNull()
-                LRow({ MyAvatar(48.dp) }, ch.name, if (last == null) "No messages yet" else last.text.ifEmpty { if (last.rpost != null || last.zpost != null) "Shared a post" else "Sent a photo" }, last?.let { ago(it.t) }) { app.go(Route.Conv(ch.id)) }
+                LRow({ MyAvatar(if (Look.fresh) 52.dp else 48.dp) }, ch.name, if (last == null) "No messages yet" else last.text.ifEmpty { if (last.rpost != null || last.zpost != null) "Shared a post" else "Sent a photo" }, last?.let { ago(it.t) }) { app.go(Route.Conv(ch.id)) }
             }
         }
     }
@@ -116,8 +116,8 @@ fun ChatsScreen() {
 @Composable
 private fun SkelRow() {
     val c = LocalNook.current
-    Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(horizontal = 16.dp).vpad(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(c.bg2).shimmer())
+    Row(Modifier.fillMaxWidth().then(if (Look.fresh) Modifier.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier.lineBelow(c.line).padding(horizontal = 16.dp).vpad(14.dp)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(if (Look.fresh) 52.dp else 48.dp).clip(CircleShape).background(c.bg2).shimmer())
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth(0.45f).height(14.dp).clip(RoundedCornerShape(Rad.s)).background(c.bg2).shimmer())
             Box(Modifier.fillMaxWidth(0.75f).height(12.dp).clip(RoundedCornerShape(Rad.s)).background(c.bg2).shimmer())
@@ -142,18 +142,18 @@ private fun ConvoRow(cv: Convo) {
     val typing = app.dm.typingFlag[cv.other] == true
     val name = on.nickOf(cv.other).ifEmpty { cv.name }
     Row(
-        Modifier.fillMaxWidth().lineBelow(c.line).tap { on.openDm(cv.other) }.padding(horizontal = 16.dp).vpad(14.dp),
+        Modifier.fillMaxWidth().then(if (Look.fresh) Modifier.pressTint { on.openDm(cv.other) }.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier.lineBelow(c.line).tap { on.openDm(cv.other) }.padding(horizontal = 16.dp).vpad(14.dp)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        RAv(cv.name, "", cv.avatar, 48.dp, cv.other)
+        RAv(cv.name, "", cv.avatar, if (Look.fresh) 52.dp else 48.dp, cv.other)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T(name, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                T(name, if (Look.fresh) 15.5.sp else Fs.base, if (Look.fresh && cv.unread == 0) FontWeight.SemiBold else FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                 if (cv.other in app.store.dmPins) NIcon("pin", 13.dp, c.fg, modifier = Modifier.padding(start = 6.dp).alpha(0.6f))
             }
-            T(if (typing) "typing..." else gist, Fs.md, color = if (typing) c.fg else c.muted, maxLines = 1)
+            T(if (typing) "typing..." else gist, Fs.md, color = if (typing) (if (Look.fresh) c.accent else c.fg) else if (Look.fresh && cv.unread > 0 && !on.dmMuted(cv.other)) c.fg else c.muted, maxLines = 1, modifier = if (Look.fresh) Modifier.padding(top = 1.dp) else Modifier)
         }
-        if (last != null) T(ago(parseIso(last.optString("created_at"))), Fs.sm, color = c.muted, modifier = Modifier.align(Alignment.Top).padding(top = 2.dp))
+        if (last != null) T(ago(parseIso(last.optString("created_at"))), if (Look.fresh) 12.5.sp else Fs.sm, if (Look.fresh && cv.unread > 0) FontWeight.SemiBold else FontWeight.Normal, if (Look.fresh && cv.unread > 0 && !on.dmMuted(cv.other)) c.accent else c.muted, modifier = Modifier.align(Alignment.Top).padding(top = if (Look.fresh) 3.dp else 2.dp))
         if (cv.unread > 0 && !on.dmMuted(cv.other)) Badge(cv.unread)
     }
 }
@@ -193,7 +193,7 @@ fun DmScreen(id: String) {
     Page({
         // .bar.chb: back, the person's picture, name and handle, and the chat's options
         Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(44.dp).offset(x = (-10).dp)) { IB("back") { app.pop() } }
+            Box(Modifier.width(44.dp).offset(x = (-10).dp)) { IB("back", tint = barTint()) { app.pop() } }
             Row(Modifier.weight(1f).padding(start = 4.dp).tap { app.go(Route.User(id)) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RAv(acct?.optString("name") ?: "?", acct?.optString("username") ?: "", acct?.optStr("avatar"), 36.dp, id)
                 Column {
@@ -201,7 +201,7 @@ fun DmScreen(id: String) {
                     T("@" + (acct?.optString("username") ?: "user"), Fs.sm, color = c.muted, maxLines = 1, lineHeight = (13 * 1.2).sp)
                 }
             }
-            Box(Modifier.width(44.dp)) { IB("dots") { on.dmMenu(id, acct?.optString("name") ?: "user", true) } }
+            Box(Modifier.width(44.dp)) { IB("dots", tint = barTint()) { on.dmMenu(id, acct?.optString("name") ?: "user", true) } }
         }
     }) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -249,22 +249,22 @@ private fun DmDock(id: String, l: LiveDm) {
     val picker = rememberPicker(4 - pend.size) { got -> val room = 4 - pend.size; pend.addAll(got.take(room)); if (got.size > room) app.say("Only 4 allowed, extra ones skipped") }
     l.fill = { pre -> if (l.locked.isEmpty()) { if (!text.startsWith(pre.trim(), true)) setText(pre + text); runCatching { focus.requestFocus() } } }
     // .cdock: the note when messaging is off, the pending photos, and the text box with its photo and send buttons
-    Column(Modifier.fillMaxWidth().background(c.bg).lineAbove(c.line).navigationBarsPadding().padding(bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().background(c.bg).then(if (Look.fresh) Modifier else Modifier.lineAbove(c.line)).navigationBarsPadding().padding(bottom = 10.dp)) {
         ZenPopHost(zOn() && zenHint(text)) { setText(text.replace(ZEN_AT, "@zenith ")) }
         if (l.locked.isNotEmpty()) T(l.locked, Fs.sm, color = c.muted, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
         if (pend.isNotEmpty()) PendStrip(pend)
         val off = l.locked.isNotEmpty()
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).alpha(if (off) 0.4f else 1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IB("image", tint = c.accent, box = 40.dp, height = 42.dp, enabled = !off && pend.size < 4) { picker.gallery() }
+            IB("image", tint = c.accent, box = 40.dp, height = if (Look.fresh) 44.dp else 42.dp, enabled = !off && pend.size < 4) { picker.gallery() }
             BasicTextField(
                 tv, { v -> val changed = v.text != tv.text; tv = v; if (changed) on.sendTyping(id, v.text.isNotBlank()) },
-                Modifier.weight(1f).focusRequester(focus).heightIn(min = 42.dp, max = 140.dp).clip(RoundedCornerShape(Rad.bubble)).background(if (off) c.line else c.bg2).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.weight(1f).focusRequester(focus).heightIn(min = if (Look.fresh) 44.dp else 42.dp, max = 140.dp).clip(RoundedCornerShape(if (Look.fresh) 22.dp else Rad.bubble)).background(if (off) c.line else c.bg2).padding(horizontal = 14.dp, vertical = 10.dp),
                 enabled = !off, textStyle = LocalTextStyle.current.copy(color = c.fg, fontSize = Fs.lg, lineHeight = (16 * 1.35).sp), cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { inner -> Box { if (text.isEmpty()) T(if (off) "Messaging is off" else "Message", Fs.lg, color = c.muted, lineHeight = (16 * 1.35).sp); inner() } },
             )
             val can = !busy && !off && (text.isNotBlank() || pend.isNotEmpty())
-            Box(Modifier.size(42.dp).alpha(if (can) 1f else 0.45f).clip(CircleShape).background(c.fill).pressTap(CircleShape, enabled = can) {
+            Box(Modifier.size(if (Look.fresh) 44.dp else 42.dp).alpha(if (can) 1f else 0.45f).clip(CircleShape).background(c.fill).pressTap(CircleShape, enabled = can) {
                 // "/claude" is sent like any message, and starts the mascots here at once (one every 30 seconds)
                 if (pend.isEmpty() && ClaudeFx.handle(app, text, send = true) == 2) return@pressTap
                 val t = cleanText(text.trim()); val srcs = pend.toList()
@@ -455,6 +455,16 @@ fun Modifier.bubbleFx(fx: BubbleFx, left: Boolean): Modifier = this
         }
     }
 
+// the shape of a bubble: round with one small corner at the side of its writer (rounder in the new look)
+fun bubbleShape(left: Boolean): RoundedCornerShape {
+    val r = if (Look.fresh) 20.dp else Rad.bubble
+    val t = if (Look.fresh) 6.dp else Rad.xs
+    return if (left) RoundedCornerShape(r, r, r, t) else RoundedCornerShape(r, r, t, r)
+}
+// the other person's bubble: the raised surface in the new look's dark theme
+@Composable
+fun theirBubble(): Color { val c = LocalNook.current; return if (Look.fresh && c.dark) c.bg3 else c.bg2 }
+
 // dmBubble(): photos, a shared post, a link card, the text, and the time under it while it is open
 @Composable
 fun DmBubble(m: DmMsg, other: String, open: Boolean, onTap: () -> Unit, onLong: () -> Unit) {
@@ -477,9 +487,9 @@ fun DmBubble(m: DmMsg, other: String, open: Boolean, onTap: () -> Unit, onLong: 
         // Zenith's answer is still being written: the dots show, like .bub.typing of the web app
         if (m.ai && m.tmp && body.isEmpty()) TypingBubble()
         else if (body.isNotEmpty()) {
-            val shape = if (left) RoundedCornerShape(Rad.bubble, Rad.bubble, Rad.bubble, Rad.xs) else RoundedCornerShape(Rad.bubble, Rad.bubble, Rad.xs, Rad.bubble)
+            val shape = bubbleShape(left)
             Box(Modifier.padding(top = if (media.isNotEmpty() || m.rpost != null || url != null) 4.dp else 0.dp).bubbleFx(fx, left).widthIn(max = w * 0.82f).clip(shape)
-                .background(if (left) c.bg2 else c.accent).then(if (left) Modifier.border(1.dp, c.line, shape) else Modifier).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                .background(if (left) theirBubble() else c.accent).then(if (left && !Look.fresh) Modifier.border(1.dp, c.line, shape) else Modifier).padding(horizontal = 14.dp, vertical = 9.dp)) {
                 Tx(if (m.ai) "zenith $body" else body, color = if (left) c.fg else c.on, linkColor = if (left) null else Color.White, onTap = tap, onLong = onLong, cut = false)
             }
         }

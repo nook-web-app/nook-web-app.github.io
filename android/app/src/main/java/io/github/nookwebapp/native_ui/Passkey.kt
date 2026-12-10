@@ -25,7 +25,7 @@ object Passkey {
     const val RP_ID = "nook-web-app.github.io"
 
     // passkeys need Android 9 or later
-    fun ok() = android.os.Build.VERSION.SDK_INT >= 28
+    fun ok() = !BuildConfig.NOOK_TEST && android.os.Build.VERSION.SDK_INT >= 28
 
     private fun b64u(b: ByteArray) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b)
 

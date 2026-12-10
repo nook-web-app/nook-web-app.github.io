@@ -159,7 +159,7 @@ private fun ConvScreenBody(id: String) {
     Page({
         // .bar.chb: back, the chat's picture, name and handle, and its options
         Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(44.dp).offset(x = (-10).dp)) { IB("back") { app.pop() } }
+            Box(Modifier.width(44.dp).offset(x = (-10).dp)) { IB("back", tint = barTint()) { app.pop() } }
             Row(Modifier.weight(1f).padding(start = 4.dp).then(if (isZ) Modifier.tap { app.go(Route.Zen) } else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (isZ) ZenAv(36.dp) else MyAvatar(36.dp)
                 Column {
@@ -171,7 +171,7 @@ private fun ConvScreenBody(id: String) {
             // the call button is there only when he is comfortable with calls (he decides, and can change his mind)
             if (zOn() && isZ && app.zCalls) Box(Modifier.width(44.dp)) { IB("phone") { app.startCall() } }
             Box(Modifier.width(44.dp)) {
-                IB("dots") {
+                IB("dots", tint = barTint()) {
                     if (isZ) app.open(listOf(
                         // a nickname for him, only on this phone
                         SheetItem("Rename chat", "edit") { app.panels.add(Panel.RenameChat(chat)) },
@@ -268,7 +268,7 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
     replyHook[0] = { m -> replyTo = m; runCatching { focus.requestFocus() } }
     fill[0] = { pre -> val cur = tv.text; if (!cur.startsWith(pre.trim(), true)) setText(pre + cur); runCatching { focus.requestFocus() } }
     // .cdock: the pending photos and the text box with its photo and send buttons
-    Column(Modifier.fillMaxWidth().background(c.bg).lineAbove(c.line).navigationBarsPadding().padding(bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().background(c.bg).then(if (Look.fresh) Modifier else Modifier.lineAbove(c.line)).navigationBarsPadding().padding(bottom = 10.dp)) {
         if (!isZ) ZenPopHost(zOn() && zenHint(text)) { setText(text.replace(ZEN_AT, "@zenith ")) }
         // the message being answered (swipe his message to the right, or hold a message and pick Reply): it slides up above the box
         var lastReply by remember { mutableStateOf<LMsg?>(null) }
@@ -294,16 +294,16 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
             }
         }
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IB("image", tint = c.accent, box = 40.dp, height = 42.dp, enabled = pend.size < 4) { picker.gallery() }
+            IB("image", tint = c.accent, box = 40.dp, height = if (Look.fresh) 44.dp else 42.dp, enabled = pend.size < 4) { picker.gallery() }
             BasicTextField(
                 tv, { v -> val changed = v.text != tv.text; tv = v; if (changed) { chat.draft = v.text; app.persist(); if (isZ) ZTyping.at = if (v.text.isEmpty()) 0 else System.currentTimeMillis() } },
-                Modifier.weight(1f).focusRequester(focus).heightIn(min = 42.dp, max = 140.dp).clip(RoundedCornerShape(Rad.bubble)).background(c.bg2).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.weight(1f).focusRequester(focus).heightIn(min = if (Look.fresh) 44.dp else 42.dp, max = 140.dp).clip(RoundedCornerShape(if (Look.fresh) 22.dp else Rad.bubble)).background(c.bg2).padding(horizontal = 14.dp, vertical = 10.dp),
                 textStyle = LocalTextStyle.current.copy(color = c.fg, fontSize = Fs.lg, lineHeight = (16 * 1.35).sp), cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { inner -> Box { if (text.isEmpty()) T("Message", Fs.lg, color = c.muted, lineHeight = (16 * 1.35).sp); inner() } },
             )
             val can = text.isNotBlank() || pend.isNotEmpty()
-            Box(Modifier.size(42.dp).alpha(if (can) 1f else 0.45f).clip(CircleShape).background(c.fill).pressTap(CircleShape, enabled = can) {
+            Box(Modifier.size(if (Look.fresh) 44.dp else 42.dp).alpha(if (can) 1f else 0.45f).clip(CircleShape).background(c.fill).pressTap(CircleShape, enabled = can) {
                 if (pend.isEmpty()) { val fx = ClaudeFx.handle(app, text); if (fx != 0) { if (fx == 1) setText(""); return@pressTap } }
                 // "/media <link>" in a note: the card of the video is made instead of a message with the words
                 // (any chat of the notes list, also one that holds an answer of Zenith: earlier messages never stop the command)
@@ -409,15 +409,16 @@ private fun Bubble(m: LMsg, open: Boolean, onTap: () -> Unit, onDouble: (() -> U
         val clog = remember(m.text) { callLogOf(m.text) }
         if (clog != null) Box(Modifier.padding(top = 4.dp)) { CallLogCard(clog.first, clog.second, whenText(m.t)) }
         else if (m.text.isNotEmpty() && m.mcard == null) {
-            val shape = if (left) RoundedCornerShape(Rad.bubble, Rad.bubble, Rad.bubble, Rad.xs) else RoundedCornerShape(Rad.bubble, Rad.bubble, Rad.xs, Rad.bubble)
+            val shape = bubbleShape(left)
             val rp = m.reply
             // the bubble flashes a little when it was jumped to from a reply
             val glow by androidx.compose.animation.core.animateFloatAsState(if (flash) 1f else 0f, tween(if (flash) 220 else 700), label = "glow")
             Box(
                 Modifier.padding(top = if (m.imgs.isNotEmpty() || url != null || m.rpost != null) 4.dp else 0.dp).bubbleFx(fx, left).widthIn(max = w * 0.82f)
-                    .clip(shape).background(if (left) c.bg2 else c.accent)
+                    .clip(shape).background(if (left) theirBubble() else c.accent)
                     // one border for both: his has its thin line, and the highlight grows it to 2dp in the accent colour; mine grows from nothing to 2dp in white
-                    .border((if (left) 1f + glow else 2f * glow).dp, if (left) androidx.compose.ui.graphics.lerp(c.line, c.accent, glow) else Color.White.copy(alpha = glow), shape).padding(start = 14.dp, end = 14.dp, top = if (rp != null) 6.dp else 9.dp, bottom = 9.dp),
+                    // (the new look has no line around his: only the highlight shows)
+                    .border((if (left && !Look.fresh) 1f + glow else 2f * glow).dp, if (left) (if (Look.fresh) c.accent.copy(alpha = glow) else androidx.compose.ui.graphics.lerp(c.line, c.accent, glow)) else Color.White.copy(alpha = glow), shape).padding(start = 14.dp, end = 14.dp, top = if (rp != null) 6.dp else 9.dp, bottom = 9.dp),
             ) {
                 Column {
                     // the message this one answers: one faded line, a tap takes you to it

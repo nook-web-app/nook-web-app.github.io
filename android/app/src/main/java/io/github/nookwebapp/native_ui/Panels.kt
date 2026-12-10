@@ -72,7 +72,7 @@ fun ComposePanel(app: AppState, o: Panel.Compose) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (o.pick == null) runCatching { focus.requestFocus() } }
     val kind = if (ed != null) "Save" else if (parent != null) "Reply" else "Post"
-    Modal("", kind, enabled = text.isNotBlank() || imgs.isNotEmpty(), onCancel = {
+    Modal(if (Look.fresh) (if (ed != null) "Edit post" else if (parent != null) "Reply" else "New post") else "", kind, enabled = text.isNotBlank() || imgs.isNotEmpty(), onCancel = {
         val dirty = text != start || imgs.size != (ed?.imgs?.size ?: 0)
         if (dirty) app.open(listOf(SheetItem("Discard", danger = true) { s.draft = null; app.persist(); app.closePanel(o) }, SheetItem("Keep editing", cancel = true)), "Discard this post?")
         else app.closePanel(o)
@@ -85,7 +85,15 @@ fun ComposePanel(app: AppState, o: Panel.Compose) {
         }
     }, foot = {
         // .cfoot: the camera and gallery buttons in the accent color, dimmed once four photos are in
-        Row(Modifier.fillMaxWidth().lineAbove(c.line).padding(horizontal = 16.dp).vpad(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (Look.fresh) Row(Modifier.fillMaxWidth().lineAbove(c.line).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // the new look: the photo buttons on soft accent circles, and how much room is left once the post gets long
+            listOf("camera" to { picker.camera() }, "image" to { picker.gallery() }).forEach { (ic, fn) ->
+                Box(Modifier.size(42.dp).alpha(if (full) 0.4f else 1f).clip(CircleShape).background(c.accent.copy(alpha = 0.12f)).pressTap(CircleShape, !full) { fn() }, contentAlignment = Alignment.Center) { NIcon(ic, 21.dp, c.accent) }
+            }
+            Spacer(Modifier.weight(1f))
+            if (text.length > 4000) T((5000 - text.length).toString(), Fs.sm, FontWeight.SemiBold, if (text.length > 4900) c.danger else c.muted)
+            if (imgs.isNotEmpty()) T(imgs.size.toString() + " of 4 photos", Fs.sm, color = c.muted)
+        } else Row(Modifier.fillMaxWidth().lineAbove(c.line).padding(horizontal = 16.dp).vpad(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             IB("camera", tint = c.accent, enabled = !full) { picker.camera() }
             IB("image", tint = c.accent, enabled = !full) { picker.gallery() }
         }
@@ -122,7 +130,7 @@ fun ComposePanel(app: AppState, o: Panel.Compose) {
         if (imgs.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (i in 0 until 4) Box(Modifier.weight(1f).aspectRatio(1f)) {
                 if (i < imgs.size) {
-                    Pic(imgs[i], Modifier.fillMaxSize().clip(RoundedCornerShape(Rad.s)), want = 400)
+                    Pic(imgs[i], Modifier.fillMaxSize().clip(RoundedCornerShape(if (Look.fresh) 14.dp else Rad.s)), want = 400)
                     Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(CircleShape).background(Color(0xA6000000)).tap(CircleShape) { imgs.removeAt(i) }, contentAlignment = Alignment.Center) { NIcon("close", 20.dp, Color.White) }
                 }
             }
@@ -160,7 +168,7 @@ fun EditProfilePanel(app: AppState, me: Panel) {
         }
     }, enabled = !saving) {
         // .ebanner: the banner as it will look, with its photo button
-        Box(Modifier.fillMaxWidth().aspectRatio(1000f / 330f).clip(RoundedCornerShape(Rad.m))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1000f / 330f).clip(RoundedCornerShape(if (Look.fresh) 20.dp else Rad.m))) {
             BannerPic(banner, avatar, theme)
             PickBtn(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                 if (banner == null) bannerPick.gallery()
@@ -175,7 +183,7 @@ fun EditProfilePanel(app: AppState, me: Panel) {
                 else app.open(listOf(SheetItem("Choose a photo", "image") { avatarPick.gallery() }, SheetItem("Remove photo", "trash", danger = true) { avatar = null; if (banner == null) theme = "default" }, SheetItem("Cancel", cancel = true)), "Profile photo")
             }
         }
-        Fld("Banner style") { Seg(listOf(if (banner != null) "Custom" else "Default", "Blurred photo"), if (theme == "avatar") 1 else 0, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)) { if (it == 1 && banner == null && avatar == null) app.say("Pick a picture first") else theme = if (it == 1) "avatar" else "default" } }
+        Fld("Banner style") { Seg(listOf(if (banner != null) "Custom" else "Default", "Blurred photo"), if (theme == "avatar") 1 else 0, if (Look.fresh) Modifier.padding(bottom = 4.dp) else Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)) { if (it == 1 && banner == null && avatar == null) app.say("Pick a picture first") else theme = if (it == 1) "avatar" else "default" } }
         Fld("Display name") { Field(name, { if (it.length <= 15) name = it }, "") }
         Fld("Handle") {
             Column {

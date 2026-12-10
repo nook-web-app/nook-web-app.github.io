@@ -41,15 +41,17 @@ import kotlin.math.roundToInt
 // The pages, one per route, each the copy of a view in app.js (named in its comment). Every page draws its own top area
 // and its scrolling body; a page reached from another one gets a back arrow, a first page the menu button.
 
-@Composable fun MenuBtn() { val app = LocalApp.current; IB("menu") { app.drawer = true } }
-@Composable fun BackBtn() { val app = LocalApp.current; IB("back") { app.pop() } }
+// the new look draws the buttons of the bar in the writing colour
+@Composable fun barTint() = if (Look.fresh) LocalNook.current.fg else LocalNook.current.muted
+@Composable fun MenuBtn() { val app = LocalApp.current; IB("menu", tint = barTint()) { app.drawer = true } }
+@Composable fun BackBtn() { val app = LocalApp.current; IB("back", tint = barTint()) { app.pop() } }
 // .bellb: the bell, with a dot while there are unread notifications
 @Composable fun BellBtn() {
     val app = LocalApp.current
     val c = LocalNook.current
     Box {
-        IB("bell") { app.askNotifs(); app.go(Route.Notifs) }
-        if (app.on.unreadN > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp).size(9.dp).clip(CircleShape).background(c.accent))
+        IB("bell", tint = barTint()) { app.askNotifs(); app.go(Route.Notifs) }
+        if (app.on.unreadN > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = if (Look.fresh) 8.dp else 9.dp, end = if (Look.fresh) 8.dp else 9.dp).size(if (Look.fresh) 12.dp else 9.dp).clip(CircleShape).then(if (Look.fresh) Modifier.background(c.bg).padding(2.dp).clip(CircleShape) else Modifier).background(c.accent))
     }
 }
 @Composable fun Lead() { if (LocalApp.current.stack.size > 1) BackBtn() else MenuBtn() }
@@ -67,7 +69,7 @@ fun Page(top: @Composable ColumnScope.() -> Unit, fab: (@Composable () -> Unit)?
                 PullRefresh(pullable, { app.pullRefresh() }) { Column(Modifier.fillMaxSize(), content = body) }
             }
         }
-        if (fab != null) Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)) { fab() }
+        if (fab != null) Box(Modifier.align(Alignment.BottomEnd).padding(end = if (Look.fresh) 18.dp else 16.dp, bottom = if (Look.fresh) 18.dp else 16.dp)) { fab() }
     }
 }
 
@@ -75,6 +77,13 @@ fun Page(top: @Composable ColumnScope.() -> Unit, fab: (@Composable () -> Unit)?
 @Composable
 fun Fab(icon: String, onClick: () -> Unit) {
     val c = LocalNook.current
+    if (Look.fresh) {
+        // the new look: a rounded square with a soft glow of its own colour
+        val shape = RoundedCornerShape(20.dp)
+        Box(Modifier.size(58.dp).shadow(16.dp, shape, ambientColor = c.accent.copy(alpha = 0.5f), spotColor = c.accent.copy(alpha = 0.6f)).clip(shape)
+            .background(Brush.linearGradient(listOf(c.lnk, c.fill))).pressTap(shape, onClick = onClick), contentAlignment = Alignment.Center) { NIcon(icon, 26.dp, c.on) }
+        return
+    }
     Box(Modifier.size(56.dp).shadow(18.dp, CircleShape, ambientColor = Color(0x59000000), spotColor = Color(0x59000000)).clip(CircleShape).background(c.accent).pressTap(CircleShape, onClick = onClick), contentAlignment = Alignment.Center) {
         NIcon(icon, 26.dp, c.on)
     }
@@ -88,7 +97,13 @@ fun LazyListScope.postList(a: List<LPost>, empty: @Composable () -> Unit, lab: (
 }
 
 // .empty with "Loading..."
-@Composable fun Loading() = Empty(null, "Loading...")
+@Composable fun Loading() {
+    if (!Look.fresh) { Empty(null, "Loading..."); return }
+    // the new look: a small spinner in the accent colour
+    Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), color = LocalNook.current.accent, strokeWidth = 3.dp, trackColor = LocalNook.current.accent.copy(alpha = 0.15f))
+    }
+}
 // failBox(): a short message and a Try again button where a list should be
 @Composable fun Fail(text: String, retry: () -> Unit) = Empty(null, text) { Pill("Try again", Btn.Ghost, onClick = retry) }
 
@@ -206,7 +221,7 @@ fun ProfileScreen() {
                 BannerBox(pr.banner, pr.avatar, pr.bannerTheme, own = true)
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        MyAvatar(88.dp, ring = c.bg, modifier = Modifier.layoutOffsetUp(44.dp))
+                        MyAvatar(if (Look.fresh) 86.dp else 88.dp, ring = c.bg, modifier = Modifier.layoutOffsetUp(if (Look.fresh) 40.dp else 44.dp))
                         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill("Edit Profile", Btn.Ghost, small = true) { app.panels.add(Panel.EditProfile) }
                             GhostIcon("dots") {
@@ -214,7 +229,7 @@ fun ProfileScreen() {
                             }
                         }
                     }
-                    if (pr.name.isNotEmpty()) T(pr.name, Fs.x3, FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    if (pr.name.isNotEmpty()) T(pr.name, if (Look.fresh) 23.sp else Fs.x3, FontWeight.Bold, modifier = Modifier.padding(top = if (Look.fresh) 10.dp else 8.dp), letterSpacing = if (Look.fresh) (-0.3).sp else androidx.compose.ui.unit.TextUnit.Unspecified)
                     T("@" + pr.handle, color = c.muted)
                     val n = postCount
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -247,7 +262,7 @@ fun LazyListScope.mediaTiles(app: AppState, posts: List<LPost>) {
     if (tiles.isEmpty()) item { Empty("image", "No photos yet.") }
     else items(tiles.chunked(3), key = { r -> r[0].first.id + "|" + r[0].second }, contentType = { "tiles" }) { row ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            row.forEach { (p, src) -> Pic(src, Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(Rad.xs)).tap { app.go(Route.Thread(p.id)) }, want = 480) }
+            row.forEach { (p, src) -> Pic(src, Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(if (Look.fresh) 10.dp else Rad.xs)).tap { app.go(Route.Thread(p.id)) }, want = 480) }
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
@@ -257,6 +272,10 @@ fun LazyListScope.mediaTiles(app: AppState, posts: List<LPost>) {
 @Composable
 fun GhostIcon(icon: String, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LocalNook.current
+    if (Look.fresh) {
+        Box(Modifier.size(34.dp).alpha(if (enabled) 1f else 0.45f).clip(CircleShape).background(if (c.dark) c.bg3 else c.bg2).pressTap(CircleShape, enabled, onClick), contentAlignment = Alignment.Center) { NIcon(icon, 18.dp, c.fg) }
+        return
+    }
     val shape = RoundedCornerShape(Rad.pill)
     Box(Modifier.height(32.dp).alpha(if (enabled) 1f else 0.45f).clip(shape).border(1.dp, c.line, shape).pressTap(shape, enabled, onClick).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { NIcon(icon, 20.dp, c.fg) }
 }

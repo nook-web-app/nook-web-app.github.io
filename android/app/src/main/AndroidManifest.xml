@@ -24,7 +24,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:mimeType="video/*" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:mimeType="image/*" /></intent>
     </queries>
-    <application android:name=".NookApplication" android:icon="@mipmap/ic_launcher" android:label="Nook" android:supportsRtl="true" android:theme="@style/Theme.Nook"
+    <application android:name=".NookApplication" android:icon="${appIcon}" android:label="${appLabel}" android:supportsRtl="true" android:theme="@style/Theme.Nook"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/no_backup" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden">
@@ -34,7 +34,7 @@
             <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="image/*" /></intent-filter>
             <!-- the link of a password reset email opens the app, which checks that it was asked for on this phone; the "This wasn't me" button of an alert email (/secure) opens the password screen -->
             <intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="nook-web-app.github.io" android:pathPrefix="/reset" />
+                <data android:scheme="https" android:host="${linkHost}" android:pathPrefix="/reset" />
                 <data android:pathPrefix="/secure" />
                 <data android:pathPrefix="/confirmed" /></intent-filter>
         </activity>

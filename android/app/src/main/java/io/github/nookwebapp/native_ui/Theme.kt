@@ -27,6 +27,8 @@ class NookColors(
     val accent: Color, val fill: Color, val lnk: Color, val on: Color,
     val danger: Color, val good: Color, val like: Color, val scrim: Color,
     val b1: Color, val b2: Color, val dark: Boolean,
+    // the raised surface of the new look (sheets, menus, the bubbles of the other person); the old look has none
+    val bg3: Color = bg2,
 )
 
 val DarkColors = NookColors(
@@ -61,7 +63,7 @@ fun NookColors.tinted(id: String): NookColors {
     if (id.isEmpty()) return this
     val t = tintOf(id)
     val a = if (dark) t.dark else t.light
-    return NookColors(bg, bg2, fg, muted, line, a, if (dark) t.darkFill else t.lightFill, a, if (dark) t.onDark else Color.White, danger, good, like, scrim, b1, b2, dark)
+    return NookColors(bg, bg2, fg, muted, line, a, if (dark) t.darkFill else t.lightFill, a, if (dark) t.onDark else Color.White, danger, good, like, scrim, b1, b2, dark, bg3)
 }
 
 val LocalNook = staticCompositionLocalOf { DarkColors }
@@ -97,7 +99,7 @@ const val APP_VERSION = "3.49.60"
 @Composable
 fun NookTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
     val dark = when (mode) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Dark -> true; ThemeMode.Light -> false }
-    val c = if (dark) DarkColors else LightColors
+    val c = if (Look.fresh) (if (dark) FreshDark else FreshLight) else if (dark) DarkColors else LightColors
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         background = c.bg, surface = c.bg, primary = c.accent, onBackground = c.fg, onSurface = c.fg,
     )

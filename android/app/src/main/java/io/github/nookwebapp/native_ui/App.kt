@@ -17,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -35,6 +38,8 @@ fun NookApp(app: AppState) {
                 val bars = if (c.dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 activity?.enableEdgeToEdge(bars, bars)
+                // the new look's own page colour behind the app, so nothing of the old one shows while it starts or turns
+                if (Look.fresh) activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(c.bg.toArgb()))
                 onDispose { }
             }
             // screenshots and screen recordings are blocked only inside a chat with another person; one's own chats on this
@@ -55,19 +60,28 @@ fun NookApp(app: AppState) {
                 }
             }
             Box(Modifier.fillMaxSize().background(c.bg)) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+                // the new look: while a settings screen slides in over the page, the page moves a little to the left and dims, like it
+                // does under another page
+                val pushK by androidx.compose.animation.core.animateFloatAsState(if (Look.fresh && app.panels.any { panelPush(it) }) 1f else 0f, tween(Mo.PUSH, easing = Mo.std), label = "push")
+                val dimK = if (c.dark) 0.5f else 0.16f
+                Column(Modifier.fillMaxSize().then(if (pushK == 0f) Modifier else Modifier.graphicsLayer { translationX = -size.width * 0.25f * pushK }
+                    .drawWithContent { drawContent(); drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = dimK * pushK)) }).statusBarsPadding().imePadding()) {
                     val slide = with(LocalDensity.current) { 14.dp.roundToPx() }
                     AnimatedContent(
                         app.top to app.stack.size, Modifier.weight(1f), label = "page",
                         // the page slides 14dp and fades in, like go-fwd / go-back / go-root in style.css
                         transitionSpec = {
-                            when (app.dir) {
+                            if (Look.fresh) freshPage(app.dir) else when (app.dir) {
                                 Dir.Fwd -> (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { slide }) togetherWith fadeOut(tween(0))
                                 Dir.Back -> (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { -slide }) togetherWith fadeOut(tween(0))
                                 Dir.Root -> fadeIn(tween(140)) togetherWith fadeOut(tween(0))
                             }
                         },
-                    ) { (r, n) -> CompositionLocalProvider(LocalPage provides n) { PageFor(r) } }
+                    ) { (r, n) ->
+                        CompositionLocalProvider(LocalPage provides n) {
+                            if (Look.fresh) Box(Modifier.fillMaxSize().then(pageDepth(app.dir))) { PageFor(r) } else PageFor(r)
+                        }
+                    }
                     // the bottom bar goes away on the sign in, banned and age pages, inside a chat, and on the legal pages before signing in
                     if (top != Route.Auth && top != Route.Banned && top != Route.Age && top !is Route.Conv && top !is Route.Dm && !(top is Route.Legal && !app.signedIn)) NavBar(app)
                 }
@@ -144,6 +158,7 @@ private fun PageFor(r: Route) = when (r) {
 // started from is lit, a tap on the lit one at its top scrolls back up, and two quick taps on the picture switch accounts
 @Composable
 private fun NavBar(app: AppState) {
+    if (Look.fresh) { FreshNavBar(app); return }
     val c = LocalNook.current
     val first = app.rootRoute
     val scope = rememberCoroutineScope()

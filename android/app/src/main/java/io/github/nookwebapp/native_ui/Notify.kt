@@ -42,13 +42,15 @@ object Notify {
 
     fun allowed(ctx: Context) = (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) && NotificationManagerCompat.from(ctx).areNotificationsEnabled()
 
-    fun on(ctx: Context) = ctx.getSharedPreferences("nook", 0).getBoolean("push", false)
+    fun on(ctx: Context) = !BuildConfig.NOOK_TEST && ctx.getSharedPreferences("nook", 0).getBoolean("push", false)
     fun setOn(ctx: Context, v: Boolean) {
+        if (BuildConfig.NOOK_TEST) return
         ctx.getSharedPreferences("nook", 0).edit().putBoolean("push", v).apply()
         if (v) { schedule(ctx); kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { Push.register(ctx) } } } else WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
     }
 
     fun schedule(ctx: Context) {
+        if (BuildConfig.NOOK_TEST) return
         val req = PeriodicWorkRequestBuilder<NoteWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)

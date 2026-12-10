@@ -47,6 +47,7 @@ private fun Scrim(visible: Boolean, onTap: () -> Unit) {
 // What a row does runs once the sheet has slid away, like in the web app (so a row that opens another sheet slides that one in).
 @Composable
 fun SheetHost(app: AppState) {
+    if (Look.fresh) { FreshSheetHost(app); return }
     val c = LocalNook.current
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf<SheetSpec?>(null) }
@@ -110,6 +111,7 @@ private fun SheetRow(i: SheetItem, onClick: () -> Unit) {
 // .drawer: the menu that slides in from the left
 @Composable
 fun DrawerHost(app: AppState) {
+    if (Look.fresh) { FreshMenu(app); return }
     val c = LocalNook.current
     val pr = app.store.profile
     val scope = rememberCoroutineScope()
@@ -153,6 +155,7 @@ fun Modifier.lineRight(color: Color) = this.then(Modifier.drawBehind {
 // #toast: a small note above the bottom bar for two seconds, or five with an action (Undo)
 @Composable
 fun ToastHost(app: AppState) {
+    if (Look.fresh) { FreshToastHost(app); return }
     val c = LocalNook.current
     var shown by remember { mutableStateOf<Toast?>(null) }
     val t = app.toast
@@ -183,18 +186,23 @@ fun PanelHost(app: AppState) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(app.panels.size) { focus.clearFocus() }
     app.panels.forEach { if (it !in shown) shown.add(it) }
+    // the new look: the page under a panel that rises dims while it comes up
+    if (Look.fresh) FreshScrim(app.panels.any { !panelPush(it) && it !is Panel.Call }) {}
     shown.toList().forEach { p ->
         key(p) {
             val vis = remember { MutableTransitionState(false) }
             vis.targetState = p in app.panels
             // a panel that has slid away is dropped (an early return inside key() trips the compiler, so this is an if)
             if (!vis.currentState && !vis.targetState && vis.isIdle) SideEffect { shown.remove(p) }
-            else AnimatedVisibility(vis, enter = slideInVertically(tween(280, easing = Snappy)) { it }, exit = slideOutVertically(tween(220)) { it }) {
+            else {
+            val fresh = Look.fresh && p !is Panel.Call
+            val push = fresh && panelPush(p)
+            AnimatedVisibility(vis, enter = if (fresh) freshPanelEnter(push) else slideInVertically(tween(280, easing = Snappy)) { it }, exit = if (fresh) freshPanelExit(push) else slideOutVertically(tween(220)) { it }) {
                 val c = LocalNook.current
                 // the call screen draws behind the status bar and the navigation bar itself; the other panels sit between them
                 val edge = if (p is Panel.Call) Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {}
-                else Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding()
-                Box(edge) {
+                else (if (push) Modifier.drawBehind { edgeShadow(c.dark) } else Modifier).fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding()
+                CompositionLocalProvider(LocalPanelPush provides push) { Box(edge) {
                     when (p) {
                         is Panel.Compose -> ComposePanel(app, p)
                         is Panel.Call -> CallPanel(app, p)
@@ -228,7 +236,8 @@ fun PanelHost(app: AppState) {
                         Panel.BanDownload -> BanDownloadPanel(app, p)
                         Panel.ZenEdit -> ZenEditPanel(app, p)
                     }
-                }
+                } }
+            }
             }
         }
     }
@@ -242,6 +251,22 @@ fun Modal(
     foot: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalNook.current
+    if (Look.fresh) {
+        val push = LocalPanelPush.current
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 6.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                IB(if (push) "back" else "close", tint = c.fg, onClick = onCancel)
+                T(title, 18.sp, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                if (top || foot != null) FreshBtn(action, FB.Pri, small = true, enabled = enabled, onClick = onAction)
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 24.dp)) {
+                body()
+                if (!top && foot == null && showAction) FreshBtn(action, FB.Pri, Modifier.padding(top = 24.dp).fillMaxWidth(), enabled = enabled, onClick = onAction)
+            }
+            foot?.invoke()
+        }
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(54.dp).lineBelow(c.line).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Box(Modifier.tap(onClick = onCancel).vpad(8.dp)) { T("Cancel", Fs.base) } }
@@ -259,6 +284,13 @@ fun Modal(
 // .fld: a small label over a field
 @Composable
 fun Fld(label: String, content: @Composable () -> Unit) {
+    if (Look.fresh) {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)) {
+            T(label, 13.5.sp, FontWeight.SemiBold, LocalNook.current.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            content()
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().vpad(8.dp, 9.dp)) {
         T(label, Fs.sm, FontWeight.SemiBold, LocalNook.current.muted, lineHeight = 21.sp)
         Box(Modifier.padding(top = 6.dp)) { content() }
@@ -331,7 +363,9 @@ private fun RenamePanel(app: AppState, p: Panel.RenameChat) {
 fun ViewerHost(app: AppState) {
     var shown by remember { mutableStateOf<Viewer?>(null) }
     if (app.viewer != null) shown = app.viewer
-    AnimatedVisibility(app.viewer != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(app.viewer != null,
+        enter = if (Look.fresh) fadeIn(tween(220)) + scaleIn(tween(Mo.UP, easing = Mo.decel), 0.9f) else fadeIn(tween(200)),
+        exit = if (Look.fresh) fadeOut(tween(200)) + scaleOut(tween(220), 0.95f) else fadeOut(tween(200))) {
         val v = shown ?: return@AnimatedVisibility
         val pager = androidx.compose.foundation.pager.rememberPagerState(v.index) { v.imgs.size }
         Box(Modifier.fillMaxSize().background(Color(0xF0000000)).clickable(remember { MutableInteractionSource() }, null) { app.viewer = null }) {
@@ -370,6 +404,7 @@ fun PickBtn(modifier: Modifier, icon: Dp = 18.dp, onClick: () -> Unit) {
 // .sheet.warn: a notice that has to be read; the button may wait a few seconds before it can be pressed
 @Composable
 fun WarnHost(app: AppState) {
+    if (Look.fresh) { FreshWarnHost(app); return }
     val c = LocalNook.current
     val w = app.warns.firstOrNull()
     var shown by remember { mutableStateOf<Warn?>(null) }
@@ -413,6 +448,7 @@ fun PostLockedHost(app: AppState) {
 // viewZPost(): a post of Zenith from a chat, opened big
 @Composable
 fun ZCardHost(app: AppState) {
+    if (Look.fresh) { FreshZCardHost(app); return }
     val z = app.zcard ?: return
     Box(Modifier.fillMaxSize().background(LocalNook.current.bg).statusBarsPadding().navigationBarsPadding()) {
         Modal("Post", "Close", top = true, onCancel = { app.zcard = null }, onAction = { app.zcard = null }) { ZCard(z, big = true) }
@@ -422,6 +458,7 @@ fun ZCardHost(app: AppState) {
 // the progress of an update that was asked for with "Check for updates": a card with a bar that fills while the apk comes in
 @Composable
 fun UpdateHost(app: AppState) {
+    if (Look.fresh) { FreshUpdateHost(app); return }
     val c = LocalNook.current
     val p = app.updProgress ?: return
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(bottom = 72.dp), contentAlignment = Alignment.BottomCenter) {

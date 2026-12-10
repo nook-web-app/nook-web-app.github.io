@@ -21,7 +21,8 @@ object Push {
     private const val SENDER = "418212626378"
 
     fun init(ctx: Context) {
-        if (FirebaseApp.getApps(ctx).isNotEmpty()) return
+        // Nook Test never takes notifications: Nook on the same phone already gets them, they would come twice
+        if (BuildConfig.NOOK_TEST || FirebaseApp.getApps(ctx).isNotEmpty()) return
         runCatching { FirebaseApp.initializeApp(ctx, FirebaseOptions.Builder().setApplicationId(APP_ID).setApiKey(API_KEY).setProjectId(PROJECT).setGcmSenderId(SENDER).build()) }
     }
 
@@ -37,7 +38,7 @@ object Push {
 
     // this phone's token goes to the server for the account that is signed in (again when Google gives a new one)
     suspend fun register(ctx: Context) {
-        if (!Notify.on(ctx) || !Notify.allowed(ctx)) return
+        if (BuildConfig.NOOK_TEST || !Notify.on(ctx) || !Notify.allowed(ctx)) return
         init(ctx)
         loadSession(ctx)
         if (Sb.session == null) return

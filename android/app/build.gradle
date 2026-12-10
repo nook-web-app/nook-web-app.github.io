@@ -1,8 +1,18 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'app.cash.paparazzi' }
+// Nook Test (gradle -PnookTest=N, see android/test-build.sh): the new look under its own package and name, so it installs next to
+// Nook without touching it. N numbers its own builds, so it can update itself (apk/nook-test.apk) without a release of Nook.
+def nookTest = project.findProperty('nookTest')
 android {
     namespace 'io.github.nookwebapp.native_ui'
     compileSdk 34
     defaultConfig { applicationId 'io.github.nookwebapp.nativeui'; minSdk 26; targetSdk 34; versionCode 34960; versionName '3.49.60' }
+    defaultConfig {
+        buildConfigField 'boolean', 'NOOK_TEST', nookTest ? 'true' : 'false'
+        // the test app gets its own name and icon, and claims none of Nook's links (a reset or confirm link keeps opening Nook)
+        manifestPlaceholders = [appLabel: nookTest ? 'Nook Test' : 'Nook', appIcon: nookTest ? '@mipmap/ic_launcher_test' : '@mipmap/ic_launcher',
+                                linkHost: nookTest ? 'nook-test.invalid' : 'nook-web-app.github.io']
+        if (nookTest) { applicationId 'io.github.nookwebapp.nativeui.test'; versionCode = defaultConfig.versionCode * 1000 + Integer.parseInt(nookTest.toString()) }
+    }
     // the release key never lives in the repository: NOOK_KS points at it and NOOK_KS_PASS opens it;
     // without them a release build is signed with the local debug key so it still installs for testing
     def ks = System.getenv('NOOK_KS')
@@ -16,7 +26,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
     // the checks of lint that run on every release build only repeat what the compiler and the tests already say, and cost half a minute
     lint { checkReleaseBuilds false }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
     composeOptions { kotlinCompilerExtensionVersion '1.5.14' }
     // the live test runs the app's own server code on the JVM, where Android's calls answer with nothing
     testOptions { unitTests.returnDefaultValues = true; unitTests.all { it.environment('NOOK_LIVE', System.getenv('NOOK_LIVE') ?: '') } }

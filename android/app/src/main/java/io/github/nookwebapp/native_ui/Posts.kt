@@ -134,7 +134,7 @@ fun Tx(text: String, big: Boolean = false, modifier: Modifier = Modifier, onTap:
         }
     }
     val size = if (big) Fs.x2 else Fs.base
-    val lh = if (big) (20 * 1.35).sp else (15 * 1.38).sp
+    val lh = if (Look.fresh) (if (big) 27.sp else 22.sp) else if (big) (20 * 1.35).sp else (15 * 1.38).sp
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Column(modifier) {
         Text(
@@ -158,11 +158,18 @@ fun Tx(text: String, big: Boolean = false, modifier: Modifier = Modifier, onTap:
 private fun Ab(icon: String, n: Int, on: Boolean, onColor: Color, big: Boolean, fill: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalNook.current
     val col = if (on) onColor else c.muted
+    // the new look: a like makes its heart jump
+    val pop = if (Look.fresh && icon == "heart") {
+        val k = remember { Animatable(1f) }
+        var was by remember { mutableStateOf(on) }
+        LaunchedEffect(on) { if (on && !was) { k.animateTo(1.32f, tween(110)); k.animateTo(1f, androidx.compose.animation.core.spring(0.35f, 520f)) }; was = on }
+        Modifier.graphicsLayer { scaleX = k.value; scaleY = k.value }
+    } else Modifier
     Row(
         modifier.defaultMinSize(minHeight = 38.dp).tap(RoundedCornerShape(Rad.pill), onClick = onClick).padding(horizontal = 8.dp).vpad(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, if (big) Alignment.CenterHorizontally else Alignment.Start),
     ) {
-        NIcon(icon, if (big) 24.dp else 20.dp, col, fill && on)
+        NIcon(icon, if (big) 24.dp else 20.dp, col, fill && on, pop)
         if (n > 0) T(n.toString(), Fs.sm, color = col, lineHeight = 16.sp)
     }
 }
@@ -240,14 +247,14 @@ fun shownImgs(p: LPost): List<String> = p.imgs.mapIndexed { i, s ->
 fun ImgGrid(imgs: List<String>, cap: String? = null, framed: Boolean = true, onLong: (() -> Unit)? = null) {
     val app = LocalApp.current
     val c = LocalNook.current
-    val shape = RoundedCornerShape(Rad.m)
+    val shape = RoundedCornerShape(if (Look.fresh) 18.dp else Rad.m)
     val maxH = minOf(460f, LocalConfiguration.current.screenHeightDp * 0.6f).dp
     val open = { i: Int -> app.viewer = Viewer(imgs, i, cap) }
     // .imgs.n1 img { height: auto }: one photo takes its own shape once it is in (and at once when it is known)
     var one by remember(imgs.firstOrNull()) { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(imgs.firstOrNull()) { if (one == null) one = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { imgs.firstOrNull()?.let { Photos.size(it) } } }
     val cell = @Composable { i: Int, m: Modifier -> Pic(imgs[i], if (onLong != null) m.tapHold(onClick = { open(i) }, onLong = onLong) else m.tap { open(i) }, onLoad = if (i == 0 && imgs.size == 1) ({ w, h -> if (one == null || one!!.first * h != one!!.second * w) one = w to h }) else null) }
-    Box(if (framed) Modifier.padding(top = 8.dp).fillMaxWidth().clip(shape).border(1.dp, c.line, shape).padding(1.dp) else Modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.bubble))) {
+    Box(if (framed) Modifier.padding(top = if (Look.fresh) 10.dp else 8.dp).fillMaxWidth().clip(shape).border(1.dp, c.line, shape).padding(1.dp) else Modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.bubble))) {
         when {
             imgs.size == 1 -> {
                 // the height follows the width and the shape of the photo; measured here, so the post needs no sub-composition
@@ -303,15 +310,15 @@ fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boole
         Modifier.fillMaxWidth().freshIn(isFresh).probe("post:" + p.id).then(if (line || !divider) Modifier else Modifier.lineBelow(c.line))
             // .post.line .avc::after: a 2dp line from 4dp under the avatar down to the next post of the thread
             .then(if (!line) Modifier else Modifier.drawBehind {
-                val x = (16 + (if (rep) 14 * minOf(d, 3) else 0) + 19).dp.toPx()
+                val x = (16 + (if (rep) 14 * minOf(d, 3) else 0) + if (Look.fresh) 20 else 19).dp.toPx()
                 drawRoundRect(c.line, Offset(x, 56.dp.toPx()), androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height - 56.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
             })
             .padding(start = (if (rep) (14 * minOf(d, 3)) else 0).dp)
             .combinedTap(onClick = open, onLong = { hold?.invoke() })
-            .padding(start = 16.dp, end = 16.dp).vpad(12.dp, 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(start = 16.dp, end = 16.dp).vpad(if (Look.fresh) 14.dp else 12.dp, if (Look.fresh) 4.dp else 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (Look.fresh) 12.dp else 10.dp),
     ) {
-        if (av) PostAv(p, 40.dp, Modifier.probe("av:" + p.id).then(when { p.ra != null -> Modifier.tap { app.go(Route.User(p.ra.id)) }; else -> Modifier }))
+        if (av) PostAv(p, if (Look.fresh) 42.dp else 40.dp, Modifier.probe("av:" + p.id).then(when { p.ra != null -> Modifier.tap { app.go(Route.User(p.ra.id)) }; else -> Modifier }))
         Column(Modifier.weight(1f)) {
             if (lab != null || (pin && p.pinned)) Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 NIcon(if (lab != null) labIcon else "pin", 14.dp, c.muted); T(lab ?: "Pinned post", Fs.sm, color = c.muted)
@@ -373,7 +380,7 @@ fun MainPost(p: LPost) {
         val txt = cardless(p)
         if (txt.isNotEmpty()) Tx(txt, big = true, modifier = Modifier.padding(top = 12.dp), edited = p.edited)
         if (p.imgs.isNotEmpty()) ImgGrid(remember(p.imgs, p.media) { shownImgs(p) }, whenText(p.t)) else firstUrl(p.text)?.let { LinkCard(it) }
-        T(whenText(p.t), Fs.md, color = c.muted, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+        T(whenText(p.t), Fs.md, color = c.muted, modifier = Modifier.padding(top = if (Look.fresh) 14.dp else 12.dp, bottom = 12.dp))
     }
     if (p.saved) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) { T("1", Fs.md, FontWeight.Bold); T(" save", Fs.md, color = c.muted) }
     Box(Modifier.padding(horizontal = 16.dp)) { Acts(p, big = true) }
@@ -385,6 +392,17 @@ fun MainPost(p: LPost) {
 fun ComposerRow() {
     val app = LocalApp.current
     val c = LocalNook.current
+    if (Look.fresh) {
+        Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(horizontal = 16.dp).vpad(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MyAvatar(42.dp)
+            Row(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(Rad.pill)).background(c.bg2).tap { if (app.canPost()) app.panels.add(Panel.Compose()) }.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(app.ph, Fs.base, color = c.muted, maxLines = 1, modifier = Modifier.weight(1f))
+                IB("camera", 20.dp, box = 38.dp) { if (app.canPost()) app.panels.add(Panel.Compose(pick = "camera")) }
+                IB("image", 20.dp, box = 38.dp) { if (app.canPost()) app.panels.add(Panel.Compose(pick = "image")) }
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(horizontal = 16.dp).vpad(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MyAvatar(40.dp)
         Box(Modifier.weight(1f).tap { if (app.canPost()) app.panels.add(Panel.Compose()) }.vpad(8.dp)) { T(app.ph, Fs.lg, color = c.muted, maxLines = 1) }

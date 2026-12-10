@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
         if (intent?.getStringExtra("open").let { it == "answer" || it == "ring" }) answerCover.value = true
         enableEdgeToEdge()
         Photos.cacheDir = cacheDir
+        // Nook Test: the look chosen in its settings (the new one unless it was turned off there)
+        if (BuildConfig.NOOK_TEST) Look.fresh = getSharedPreferences("look", 0).getBoolean("fresh", true)
         Notify.channel(this)
         // the start screen stays until the first page is fully drawn, so the app never shows up in pieces
         var ready = false
@@ -88,7 +90,7 @@ class MainActivity : ComponentActivity() {
             if (Notify.on(this)) { Notify.schedule(this); app.scope.launch { runCatching { Push.register(this@MainActivity) } } }
             // the first time somebody signs in here, the phone asks about notifications
             val prefs = getSharedPreferences("nook", 0)
-            if (!prefs.getBoolean("asked", false)) { prefs.edit().putBoolean("asked", true).apply(); askNotifs() }
+            if (!BuildConfig.NOOK_TEST && !prefs.getBoolean("asked", false)) { prefs.edit().putBoolean("asked", true).apply(); askNotifs() }
         }
         watchNetwork()
         app.on.wireSession()
@@ -209,6 +211,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askNotifs() {
+        // Nook on the same phone already takes the notifications
+        if (BuildConfig.NOOK_TEST) return
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         else if (Notify.allowed(this)) { if (!Notify.on(this)) { Notify.setOn(this, true); app.say("Phone notifications are on") } }
         else {

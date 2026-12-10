@@ -5,3 +5,8 @@ local.properties
 *.jks
 *.keystore
 *.apk
+# pictures of the new look and of its motion: made again whenever wanted (FreshShots, MotionShots), never kept
+app/src/test/snapshots/images/*FreshShots*
+app/src/test/snapshots/images/*FreshTall*
+app/src/test/snapshots/images/*MotionShots*
+app/src/test/snapshots/videos/

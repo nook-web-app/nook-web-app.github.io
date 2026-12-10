@@ -18,6 +18,9 @@ import java.net.URL
 // it to Android's installer, which keeps everything on the phone because the new apk is signed with the same key.
 object Updater {
     private const val BASE = "https://nook-web-app.github.io/apk/"
+    // Nook Test has files of its own: it never installs Nook over itself
+    private val INFO = if (BuildConfig.NOOK_TEST) "version-test.json" else "version.json"
+    private val APK = if (BuildConfig.NOOK_TEST) "nook-test.apk" else "nook.apk"
     class Release(val code: Long, val name: String)
 
     private fun myCode(ctx: Context): Long {
@@ -28,7 +31,7 @@ object Updater {
 
     // null when it could not be read; a Release only when it is newer than this app
     fun latest(ctx: Context): Result<Release?> = runCatching {
-        val c = URL(BASE + "version.json?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection
+        val c = URL(BASE + INFO + "?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
         val j = JSONObject(c.inputStream.use { it.readBytes().decodeToString() })
         val r = Release(j.getLong("code"), j.optString("name"))
@@ -38,7 +41,7 @@ object Updater {
     // onProgress gets 0..1 while the apk comes in (a size that is not known gives -1)
     fun download(ctx: Context, onProgress: ((Float) -> Unit)? = null): File {
         val out = File(File(ctx.cacheDir, "update").apply { mkdirs() }, "nook.apk")
-        val c = URL(BASE + "nook.apk?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection
+        val c = URL(BASE + APK + "?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection
         c.connectTimeout = 10000; c.readTimeout = 30000; c.useCaches = false
         if (c.contentLengthLong > 500_000_000L) throw SecurityException("update too large")
         val total = c.contentLengthLong

@@ -37,7 +37,7 @@ private fun DrawScope.drawEl(e: El, color: Color, fillAll: Boolean, blend: Blend
 // Draws an icon of the web app's set exactly like ic(name, size, fill) does in the browser.
 @Composable
 fun NIcon(name: String, size: Dp = 22.dp, tint: Color = LocalContentColor.current, fill: Boolean = false, modifier: Modifier = Modifier) {
-    val ic = ICONS[name] ?: return
+    val ic = ICONS[name] ?: FRESH_ICONS[name] ?: return
     Canvas(modifier.size(size)) {
         val k = this.size.width / 24f
         scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {

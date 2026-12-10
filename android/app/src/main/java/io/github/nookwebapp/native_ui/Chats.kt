@@ -478,9 +478,11 @@ fun DmBubble(m: DmMsg, other: String, open: Boolean, onTap: () -> Unit, onLong: 
     val opened by rememberUpdatedState(open)
     val tap = { if (!opened) fx.pop(); onTap() }
     val url = remember(body) { firstUrl(body) }
-    Column(Modifier.fillMaxWidth().alpha(if (m.tmp && mine) 0.7f else 1f).pointerInput(m) { detectTapGestures(onTap = { tap() }, onLongPress = { AppState.current?.buzz(); onLong() }) }, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
+    val longNow by rememberUpdatedState(onLong)
+    val hold = { if (HoldGate.pass()) { AppState.current?.buzz(); longNow() } }
+    Column(Modifier.fillMaxWidth().alpha(if (m.tmp && mine) 0.7f else 1f).holdAll(m) { hold() }.pointerInput(m) { detectTapGestures(onTap = { tap() }, onLongPress = { hold() }) }, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
         val media = (0 until m.media.length()).mapNotNull { m.media.optJSONObject(it) }
-        media.forEachIndexed { i, md -> DmMedia(md, other, m, i, Modifier.padding(top = if (i > 0) 4.dp else 0.dp), onLong = { AppState.current?.buzz(); onLong() }) }
+        media.forEachIndexed { i, md -> DmMedia(md, other, m, i, Modifier.padding(top = if (i > 0) 4.dp else 0.dp), onLong = hold) }
         m.rpost?.let { Box(Modifier.padding(top = if (media.isNotEmpty()) 4.dp else 0.dp)) { RCard(it.id, it.u) } }
         m.zpost?.let { Box(Modifier.padding(top = 4.dp)) { ZCard(it) } }
         url?.let { Box(Modifier.padding(top = if (media.isNotEmpty() || m.rpost != null) 4.dp else 0.dp)) { LinkCard(it, chat = true) } }
@@ -490,7 +492,7 @@ fun DmBubble(m: DmMsg, other: String, open: Boolean, onTap: () -> Unit, onLong: 
             val shape = bubbleShape(left)
             Box(Modifier.padding(top = if (media.isNotEmpty() || m.rpost != null || url != null) 4.dp else 0.dp).bubbleFx(fx, left).widthIn(max = w * 0.82f).clip(shape)
                 .background(if (left) theirBubble() else c.accent).then(if (left && !Look.fresh) Modifier.border(1.dp, c.line, shape) else Modifier).padding(horizontal = 14.dp, vertical = 9.dp)) {
-                Tx(if (m.ai) "zenith $body" else body, color = if (left) c.fg else c.on, linkColor = if (left) null else Color.White, onTap = tap, onLong = onLong, cut = false)
+                Tx(if (m.ai) "zenith $body" else body, color = if (left) c.fg else c.on, linkColor = if (left) null else Color.White, onTap = tap, onLong = hold, cut = false)
             }
         }
         AnimatedVisibility(open, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(240)) + fadeOut(tween(200))) {

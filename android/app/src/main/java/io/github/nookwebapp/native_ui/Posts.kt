@@ -305,7 +305,8 @@ fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boole
     // onOpen: a copy shown outside the feeds (an archived post): a tap or a hold calls it instead of opening the thread or the post sheet
     val open = { if (onOpen != null) onOpen() else app.go(Route.Thread(p.id)) }
     // only one's own posts open their sheet with a hold
-    val hold: (() -> Unit)? = if (onOpen != null) ({ app.buzz(); onOpen() }) else if (p.ra == null) ({ app.buzz(); postSheet(app, p) }) else null
+    val hold: (() -> Unit)? = if (onOpen != null) ({ if (HoldGate.pass()) { app.buzz(); onOpen() } }) else if (p.ra == null) ({ if (HoldGate.pass()) { app.buzz(); postSheet(app, p) } }) else null
+    val holdNow by rememberUpdatedState(hold)
     Row(
         Modifier.fillMaxWidth().freshIn(isFresh).probe("post:" + p.id).then(if (line || !divider) Modifier else Modifier.lineBelow(c.line))
             // .post.line .avc::after: a 2dp line from 4dp under the avatar down to the next post of the thread
@@ -314,7 +315,7 @@ fun PostCard(p: LPost, lab: String? = null, pin: Boolean = false, replyTo: Boole
                 drawRoundRect(c.line, Offset(x, 56.dp.toPx()), androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height - 56.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
             })
             .padding(start = (if (rep) (14 * minOf(d, 3)) else 0).dp)
-            .combinedTap(onClick = open, onLong = { hold?.invoke() })
+            .combinedTap(onClick = open, onLong = { hold?.invoke() }).then(if (hold != null) Modifier.holdAll(p.id) { holdNow?.invoke() } else Modifier)
             .padding(start = 16.dp, end = 16.dp).vpad(if (Look.fresh) 14.dp else 12.dp, if (Look.fresh) 4.dp else 2.dp),
         horizontalArrangement = Arrangement.spacedBy(if (Look.fresh) 12.dp else 10.dp),
     ) {
@@ -392,17 +393,6 @@ fun MainPost(p: LPost) {
 fun ComposerRow() {
     val app = LocalApp.current
     val c = LocalNook.current
-    if (Look.fresh) {
-        Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(horizontal = 16.dp).vpad(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MyAvatar(42.dp)
-            Row(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(Rad.pill)).background(c.bg2).tap { if (app.canPost()) app.panels.add(Panel.Compose()) }.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                T(app.ph, Fs.base, color = c.muted, maxLines = 1, modifier = Modifier.weight(1f))
-                IB("camera", 20.dp, box = 38.dp) { if (app.canPost()) app.panels.add(Panel.Compose(pick = "camera")) }
-                IB("image", 20.dp, box = 38.dp) { if (app.canPost()) app.panels.add(Panel.Compose(pick = "image")) }
-            }
-        }
-        return
-    }
     Row(Modifier.fillMaxWidth().lineBelow(c.line).padding(horizontal = 16.dp).vpad(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MyAvatar(40.dp)
         Box(Modifier.weight(1f).tap { if (app.canPost()) app.panels.add(Panel.Compose()) }.vpad(8.dp)) { T(app.ph, Fs.lg, color = c.muted, maxLines = 1) }

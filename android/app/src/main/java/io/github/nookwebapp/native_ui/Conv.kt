@@ -393,13 +393,15 @@ private fun Bubble(m: LMsg, open: Boolean, onTap: () -> Unit, onDouble: (() -> U
     val tap = { if (!opened) fx.pop(); onTap() }
     // the touch area is the message itself (the row is as wide as its widest part), so a tap beside a message does nothing
     // (a /media message keeps the whole width: its command is on the right and its cards on the left)
-    Column(Modifier.fillMaxWidth().let { if (m.mcard != null) it else it.wrapContentWidth(if (left) Alignment.Start else Alignment.End) }.pointerInput(m.id) { detectTapGestures(onTap = { tap() }, onDoubleTap = if (onDouble != null) { _ -> onDouble() } else null, onLongPress = { AppState.current?.buzz(); onLong() }) }, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
-        if (m.imgs.isNotEmpty()) Box(Modifier.width(minOf(w * 0.82f, 320.dp)).clip(RoundedCornerShape(Rad.bubble))) { ImgGrid(m.imgs, whenText(m.t), framed = false, onLong = { AppState.current?.buzz(); onLong() }) }
+    val longNow by rememberUpdatedState(onLong)
+    val hold = { if (HoldGate.pass()) { AppState.current?.buzz(); longNow() } }
+    Column(Modifier.fillMaxWidth().let { if (m.mcard != null) it else it.wrapContentWidth(if (left) Alignment.Start else Alignment.End) }.pointerInput(m.id) { detectTapGestures(onTap = { tap() }, onDoubleTap = if (onDouble != null) { _ -> onDouble() } else null, onLongPress = { hold() }) }.holdAll(m.id) { hold() }, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
+        if (m.imgs.isNotEmpty()) Box(Modifier.width(minOf(w * 0.82f, 320.dp)).clip(RoundedCornerShape(Rad.bubble))) { ImgGrid(m.imgs, whenText(m.t), framed = false, onLong = hold) }
         // "/media link": the command stays in view with its link shortened, and the card of the video answers on the left
         m.mcard?.let { card ->
             val shown = card.optInt("n") == 0 && card.optInt("x") != 1
-            if (shown) MediaCmd(card.optString("u"), card.optString("s"), card.optString("q"), tap, onLong, card.optJSONArray("l")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(), card.optString("f"))
-            Box(Modifier.align(Alignment.Start).padding(top = if (shown) 4.dp else 0.dp)) { MediaCard(m, tap, onLong) }
+            if (shown) MediaCmd(card.optString("u"), card.optString("s"), card.optString("q"), tap, hold, card.optJSONArray("l")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(), card.optString("f"))
+            Box(Modifier.align(Alignment.Start).padding(top = if (shown) 4.dp else 0.dp)) { MediaCard(m, tap, hold) }
         }
         m.rpost?.let { Box(Modifier.padding(top = if (m.imgs.isNotEmpty()) 4.dp else 0.dp)) { RCard(it.id, it.u) } }
         m.zpost?.let { Box(Modifier.padding(top = 4.dp)) { ZCard(it) } }
@@ -427,7 +429,7 @@ private fun Bubble(m: LMsg, open: Boolean, onTap: () -> Unit, onDouble: (() -> U
                         Modifier.padding(bottom = 1.dp).widthIn(max = 230.dp).clip(RoundedCornerShape(4.dp)).then(if (onQuote != null) Modifier.pointerInput(rp.id) { detectTapGestures(onTap = { onQuote(rp.id) }) } else Modifier),
                         color = (if (left) c.fg else Color.White).copy(alpha = 0.6f), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
-                    Tx(m.text, color = if (left) c.fg else c.on, linkColor = if (left) null else Color.White, onTap = tap, onLong = onLong, cut = false, onDouble = onDouble)
+                    Tx(m.text, color = if (left) c.fg else c.on, linkColor = if (left) null else Color.White, onTap = tap, onLong = hold, cut = false, onDouble = onDouble)
                 }
             }
         }

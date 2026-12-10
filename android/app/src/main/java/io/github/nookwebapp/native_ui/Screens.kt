@@ -77,13 +77,6 @@ fun Page(top: @Composable ColumnScope.() -> Unit, fab: (@Composable () -> Unit)?
 @Composable
 fun Fab(icon: String, onClick: () -> Unit) {
     val c = LocalNook.current
-    if (Look.fresh) {
-        // the new look: a rounded square with a soft glow of its own colour
-        val shape = RoundedCornerShape(20.dp)
-        Box(Modifier.size(58.dp).shadow(16.dp, shape, ambientColor = c.accent.copy(alpha = 0.5f), spotColor = c.accent.copy(alpha = 0.6f)).clip(shape)
-            .background(Brush.linearGradient(listOf(c.lnk, c.fill))).pressTap(shape, onClick = onClick), contentAlignment = Alignment.Center) { NIcon(icon, 26.dp, c.on) }
-        return
-    }
     Box(Modifier.size(56.dp).shadow(18.dp, CircleShape, ambientColor = Color(0x59000000), spotColor = Color(0x59000000)).clip(CircleShape).background(c.accent).pressTap(CircleShape, onClick = onClick), contentAlignment = Alignment.Center) {
         NIcon(icon, 26.dp, c.on)
     }

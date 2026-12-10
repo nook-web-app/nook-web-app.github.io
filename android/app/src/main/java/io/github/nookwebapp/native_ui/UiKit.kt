@@ -1,5 +1,9 @@
 package io.github.nookwebapp.native_ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
@@ -85,6 +89,35 @@ fun Modifier.tap(shape: androidx.compose.ui.graphics.Shape? = null, enabled: Boo
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.tapHold(onClick: () -> Unit, onLong: () -> Unit): Modifier =
     this.combinedClickable(TapSource, null, onClick = onClick, onLongClick = onLong)
+
+// a hold anywhere on a message or a post opens its menu, whatever part is under the finger: the hold is watched before
+// any part of it sees the touch, and once it fires the rest of that touch is used up, so the part held does not open too
+fun Modifier.holdAll(key: Any?, onLong: () -> Unit): Modifier = this.pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed || e.changes.size > 1 || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+            }
+            true
+        }
+        if (ended == null) {
+            onLong()
+            do {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                e.changes.forEach { it.consume() }
+            } while (e.changes.any { it.pressed })
+        }
+    }
+}
+
+// a hold is answered once: the parts that also listen for one (the text, a photo) do not open the menu a second time
+object HoldGate {
+    private var at = 0L
+    fun pass(): Boolean { val n = android.os.SystemClock.uptimeMillis(); if (n - at < 700) return false; at = n; return true }
+}
 
 // .ib, .pri, .ghost, .fab and the bottom bar buttons shrink to 92% while held (transform .12s)
 fun Modifier.pressTap(shape: androidx.compose.ui.graphics.Shape? = null, enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {

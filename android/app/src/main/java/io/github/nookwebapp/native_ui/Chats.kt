@@ -142,7 +142,7 @@ private fun ConvoRow(cv: Convo) {
     val typing = app.dm.typingFlag[cv.other] == true
     val name = on.nickOf(cv.other).ifEmpty { cv.name }
     Row(
-        Modifier.fillMaxWidth().then(if (Look.fresh) Modifier.pressTint { on.openDm(cv.other) }.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier.lineBelow(c.line).tap { on.openDm(cv.other) }.padding(horizontal = 16.dp).vpad(14.dp)),
+        Modifier.fillMaxWidth().then(if (Look.fresh) Modifier.tap { on.openDm(cv.other) }.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier.lineBelow(c.line).tap { on.openDm(cv.other) }.padding(horizontal = 16.dp).vpad(14.dp)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         RAv(cv.name, "", cv.avatar, if (Look.fresh) 52.dp else 48.dp, cv.other)

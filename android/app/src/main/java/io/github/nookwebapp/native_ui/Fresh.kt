@@ -85,9 +85,9 @@ object Mo {
     val std = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val decel = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val accel = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-    const val PUSH = 380
-    const val UP = 400
-    const val DOWN = 250
+    const val PUSH = 280
+    const val UP = 320
+    const val DOWN = 200
 }
 
 // the colours of the new look: a deeper night blue with a raised surface for sheets, and a cleaner white
@@ -263,7 +263,7 @@ fun AnimatedContentTransitionScope<*>.freshPage(dir: Dir): ContentTransform = wh
         .apply { targetContentZIndex = 1f }
     Dir.Back -> (slideInHorizontally(tween(Mo.PUSH, easing = Mo.std)) { -it / 4 } togetherWith slideOutHorizontally(tween(Mo.PUSH, easing = Mo.std)) { it })
         .apply { targetContentZIndex = -1f }
-    Dir.Root -> (fadeIn(tween(210, delayMillis = 60, easing = Mo.decel)) + scaleIn(tween(260, delayMillis = 60, easing = Mo.decel), 0.97f)) togetherWith fadeOut(tween(90))
+    Dir.Root -> fadeIn(tween(140)) togetherWith fadeOut(tween(0))
 }
 
 // the page underneath dims while another slides over it, and the page on top casts a soft shadow on its left edge
@@ -414,9 +414,8 @@ private fun FreshSheetRow(i: SheetItem, onClick: () -> Unit) {
 // the menu (the button at the top left): it rises from the bottom like every other menu. The account on top, then the places.
 @Composable
 fun FreshMenu(app: AppState) {
-    // the menu rises from the bottom like every other menu, in the old sheet's style: you on top, then the places
+    // the menu rises from the bottom like every other menu, in the old sheet's style, with the places in it
     val c = LocalNook.current
-    val pr = app.store.profile
     val scope = rememberCoroutineScope()
     Scrim(app.drawer) { app.drawer = false }
     Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
@@ -436,17 +435,6 @@ fun FreshMenu(app: AppState) {
                     }.vpad(10.dp, 12.dp),
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size(38.dp, 4.dp).clip(RoundedCornerShape(Rad.xs)).background(c.line)) }
-                Row(
-                    Modifier.fillMaxWidth().pressBg(RoundedCornerShape(Rad.m)) { go(Route.Profile) }.padding(horizontal = 14.dp).vpad(10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    MyAvatar(44.dp)
-                    Column(Modifier.weight(1f)) {
-                        T(pr.name.ifEmpty { "@" + pr.handle }, Fs.lg, FontWeight.Bold, maxLines = 1)
-                        T("@" + pr.handle, Fs.md, color = c.muted, maxLines = 1)
-                    }
-                }
-                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.line))
                 listOfNotNull(
                     if (zOn()) Triple("zen", "Zenith", Route.Zen) else null,
                     Triple("search", "Search", Route.Search), Triple("list", "Lists", Route.Lists), Triple("sliders", "Settings", Route.Settings),

@@ -196,28 +196,8 @@ fun SettingsScreen() {
                     }
                 }
             }
-            if (Look.fresh) {
-                // the new look: the account on a card of its own at the top, and the theme as three small screens
-                val nc = LocalNook.current
-                val shape = RoundedCornerShape(22.dp)
-                Row(
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().clip(shape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(nc.accent.copy(alpha = 0.16f), nc.bg2)))
-                        .pressTint(shape) { app.panels.add(Panel.EditProfile) }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    MyAvatar(56.dp)
-                    Column(Modifier.weight(1f)) {
-                        T(s.profile.name.ifEmpty { "@" + s.profile.handle }, Fs.xl, FontWeight.Bold, maxLines = 1)
-                        T("@" + s.profile.handle + " · Edit profile", Fs.md, color = nc.muted, maxLines = 1)
-                    }
-                    Chev()
-                }
-                Sec("Appearance")
-                ThemePicker(s.theme.ordinal) { s.theme = ThemeMode.entries[it]; app.persist() }
-            } else {
-                Sec("Appearance")
-                Seg(listOf("System", "Dark", "Light"), s.theme.ordinal) { s.theme = ThemeMode.entries[it]; app.persist() }
-            }
+            Sec("Appearance")
+            Seg(listOf("System", "Dark", "Light"), s.theme.ordinal) { s.theme = ThemeMode.entries[it]; app.persist() }
             Sec("Account")
             Group {
                 if (!Look.fresh) SRow({ MyAvatar(36.dp) }, "Edit profile", "@" + s.profile.handle) { app.panels.add(Panel.EditProfile) }

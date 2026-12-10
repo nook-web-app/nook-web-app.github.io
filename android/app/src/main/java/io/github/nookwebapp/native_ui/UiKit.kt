@@ -300,7 +300,7 @@ private fun FreshTabs(items: List<String>, selected: Int, onSelect: (Int) -> Uni
 enum class Btn { Pri, Ghost, F, FOn }
 @Composable
 fun Pill(label: String, kind: Btn = Btn.Pri, small: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
-    if (Look.fresh) { FreshBtn(label, when (kind) { Btn.Pri -> FB.Pri; Btn.F -> FB.Inverse; else -> FB.Tonal }, modifier, small, enabled, onClick = onClick); return }
+    if (Look.fresh && kind == Btn.Pri) { FreshBtn(label, FB.Pri, modifier, small, enabled, onClick = onClick); return }
     val c = LocalNook.current
     val shape = RoundedCornerShape(Rad.pill)
     val (bg, fg) = when (kind) { Btn.Pri -> c.fill to c.on; Btn.Ghost, Btn.FOn -> Color.Transparent to c.fg; Btn.F -> c.fg to c.bg }
@@ -351,21 +351,6 @@ fun Sec(text: String) {
 @Composable
 fun Seg(items: List<String>, selected: Int, modifier: Modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp), onSelect: (Int) -> Unit) {
     val c = LocalNook.current
-    if (Look.fresh) {
-        val at by androidx.compose.animation.core.animateFloatAsState(selected.toFloat(), androidx.compose.animation.core.spring(0.8f, 420f), label = "seg")
-        BoxWithConstraints(modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(Rad.pill)).background(c.bg2).padding(4.dp)) {
-            val w = maxWidth / items.size
-            Box(Modifier.offset(x = w * at).width(w).fillMaxHeight().then(if (c.dark) Modifier else Modifier.shadow(3.dp, RoundedCornerShape(Rad.pill))).clip(RoundedCornerShape(Rad.pill)).background(if (c.dark) Color(0xFF2A3441) else Color.White))
-            Row(Modifier.fillMaxSize()) {
-                items.forEachIndexed { i, t ->
-                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Rad.pill)).tap { onSelect(i) }, contentAlignment = Alignment.Center) {
-                        T(t, Fs.md, FontWeight.SemiBold, if (i == selected) c.fg else c.muted, maxLines = 1)
-                    }
-                }
-            }
-        }
-        return
-    }
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.pill)).background(c.bg2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { i, t ->
             val on = i == selected
@@ -421,7 +406,7 @@ fun SRow(icon: (@Composable () -> Unit)?, title: String, sub: String? = null, da
 fun LRow(lead: @Composable () -> Unit, title: String, sub: String? = null, time: String? = null, trail: (@Composable () -> Unit)? = null, subStrong: Boolean = false, onClick: () -> Unit = {}) {
     val c = LocalNook.current
     if (Look.fresh) {
-        Row(Modifier.fillMaxWidth().pressTint(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth().tap(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             lead()
             Column(Modifier.weight(1f)) {
                 T(title, 15.5.sp, FontWeight.SemiBold, maxLines = 1)

@@ -62,10 +62,10 @@ fun NookApp(app: AppState) {
             Box(Modifier.fillMaxSize().background(c.bg)) {
                 // the new look: while a settings screen slides in over the page, the page moves a little to the left and dims, like it
                 // does under another page
-                val pushK by androidx.compose.animation.core.animateFloatAsState(if (Look.fresh && app.panels.any { panelPush(it) }) 1f else 0f, tween(Mo.PUSH, easing = Mo.std), label = "push")
+                val pushK = androidx.compose.animation.core.animateFloatAsState(if (Look.fresh && app.panels.any { panelPush(it) }) 1f else 0f, tween(Mo.PUSH, easing = Mo.std), label = "push")
                 val dimK = if (c.dark) 0.5f else 0.16f
-                Column(Modifier.fillMaxSize().then(if (pushK == 0f) Modifier else Modifier.graphicsLayer { translationX = -size.width * 0.25f * pushK }
-                    .drawWithContent { drawContent(); drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = dimK * pushK)) }).statusBarsPadding().imePadding()) {
+                Column(Modifier.fillMaxSize().then(if (!Look.fresh) Modifier else Modifier.graphicsLayer { translationX = -size.width * 0.25f * pushK.value }
+                    .drawWithContent { drawContent(); val k = pushK.value; if (k > 0f) drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = dimK * k)) }).statusBarsPadding().imePadding()) {
                     val slide = with(LocalDensity.current) { 14.dp.roundToPx() }
                     AnimatedContent(
                         app.top to app.stack.size, Modifier.weight(1f), label = "page",
@@ -158,7 +158,6 @@ private fun PageFor(r: Route) = when (r) {
 // started from is lit, a tap on the lit one at its top scrolls back up, and two quick taps on the picture switch accounts
 @Composable
 private fun NavBar(app: AppState) {
-    if (Look.fresh) { FreshNavBar(app); return }
     val c = LocalNook.current
     val first = app.rootRoute
     val scope = rememberCoroutineScope()

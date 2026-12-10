@@ -158,7 +158,6 @@ fun Modifier.lineRight(color: Color) = this.then(Modifier.drawBehind {
 // #toast: a small note above the bottom bar for two seconds, or five with an action (Undo)
 @Composable
 fun ToastHost(app: AppState) {
-    if (Look.fresh) { FreshToastHost(app); return }
     val c = LocalNook.current
     var shown by remember { mutableStateOf<Toast?>(null) }
     val t = app.toast
@@ -460,7 +459,6 @@ fun ZCardHost(app: AppState) {
 // the progress of an update that was asked for with "Check for updates": a card with a bar that fills while the apk comes in
 @Composable
 fun UpdateHost(app: AppState) {
-    if (Look.fresh) { FreshUpdateHost(app); return }
     val c = LocalNook.current
     val p = app.updProgress ?: return
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(bottom = 72.dp), contentAlignment = Alignment.BottomCenter) {

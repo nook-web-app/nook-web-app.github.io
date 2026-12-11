@@ -7,24 +7,41 @@ import org.jcodec.common.model.Picture
 import org.jcodec.scale.ColorUtil
 import java.io.File
 
-// The pictures of a short H.264 clip (what X calls a gif), read in plain Java: frames are small ARGB arrays at most maxW wide,
-// with the number of pictures a second the clip really has. No phone decoder is used, so it works the same everywhere.
+// The pictures of a short H.264 clip (what X calls a gif), read in plain Java: frames are ARGB arrays at the clip's own size, with the
+// number of pictures a second the clip really has (a gif shows at most 50, so a faster clip keeps every second or third picture).
+// No phone decoder is used, so it works the same everywhere. Only a clip too big for this phone's memory is made smaller.
 object ClipFrames {
     class Out(val frames: List<IntArray>, val w: Int, val h: Int, val fps: Int)
 
-    fun read(file: File, maxW: Int = 4096, maxFrames: Int = 600): Out {
+    // how many pixels of frames this phone's memory holds at once (a third of what the app may use; at least 30 million)
+    fun budget(): Double = maxOf(30_000_000.0, Runtime.getRuntime().maxMemory() * 0.33 / 4)
+
+    // the frame rate a gif can show of a clip with this one: the step between kept pictures and the rate after it
+    fun gifRate(native: Double): Pair<Int, Int> {
+        val n = if (native > 0) native else 12.0
+        val step = maxOf(1, Math.ceil(n / 50.0 - 1e-6).toInt())
+        return step to Math.round(n / step).toInt().coerceIn(1, 50)
+    }
+
+    fun read(file: File, maxW: Int = 8192, maxFrames: Int = 3000): Out {
         val ch = NIOUtils.readableChannel(file)
         try {
             val grab = FrameGrab.createFrameGrab(ch)
+            val tr = grab.videoTrack.meta
+            val native = if (tr.totalDuration > 0) tr.totalFrames / tr.totalDuration else 0.0
+            val (step, fps) = gifRate(native)
             // a clip with B-frames hands its pictures out in the order they are stored, not the order they are shown: each one keeps its time
             val frames = ArrayList<IntArray>(); val times = ArrayList<Double>()
             var w = 0; var h = 0
-            // the original size and every picture; only a clip too big for the memory of the phone (about 30 million pixels in all) is made smaller
-            val total = grab.videoTrack.meta.totalFrames.coerceAtLeast(1)
-            val budget = 30_000_000.0
-            while (frames.size < maxFrames) {
+            val total = (tr.totalFrames / step).coerceAtLeast(1)
+            val budget = budget()
+            var read = 0
+            while (frames.size < maxFrames && read < maxFrames * step) {
                 val meta = grab.nativeFrameWithMetadata ?: break
+                read++
                 val pic = meta.picture ?: break
+                // a clip faster than a gif shows: only the pictures on the gif's own beat are kept (by their time, so the order does not matter)
+                if (step > 1 && native > 0 && Math.round(meta.timestamp * native) % step != 0L) continue
                 val rgb = Picture.create(pic.width, pic.height, ColorSpace.RGB)
                 ColorUtil.getTransform(pic.color, ColorSpace.RGB).transform(pic, rgb)
                 val sw = pic.width; val sh = pic.height
@@ -48,8 +65,6 @@ object ClipFrames {
             if (frames.size < 2) throw MediaGrab.Fail("the clip has " + frames.size + " picture")
             val order = frames.indices.sortedBy { times[it] }
             val shown = order.map { frames[it] }
-            val tr = grab.videoTrack.meta
-            val fps = if (tr.totalDuration > 0) Math.round(tr.totalFrames / tr.totalDuration).toInt().coerceIn(5, 30) else 12
             return Out(shown, w, h, fps)
         } finally { runCatching { ch.close() } }
     }

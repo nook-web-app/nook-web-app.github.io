@@ -142,6 +142,11 @@ private fun ConvScreenBody(id: String) {
         else if (atBottom) { if (grew) list.glideToBottom() else list.pinBottom() }
     }
     KeepAtBottom(list)
+    // a /media command sent: the view goes down to its cards
+    val waitBatches = MediaWaits.batches.filter { it.chat == chat.id }
+    val waitN = waitBatches.sumOf { it.waits.size }
+    var waitSeen by remember(chat.id) { mutableIntStateOf(waitN) }
+    LaunchedEffect(waitN) { val grew = waitN > waitSeen; waitSeen = waitN; if (grew) list.glideToBottom() }
     // while the reply bar grows (or shrinks) the list follows it frame by frame, so what was at the bottom stays at the bottom, like with the keyboard
     var replyShown by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(replyShown) {
@@ -222,6 +227,8 @@ private fun ConvScreenBody(id: String) {
                     ))
                 } } } }
             }
+            // the links of a /media command still being read: the command and a card for each, until the real cards come
+            mediaWaitItems(app, chat, waitBatches)
             // Delivered or Seen under the newest message to him
             val lm = chat.msgs.lastOrNull()
             if (isZ && lm != null && !lm.ai && callLogOf(lm.text) == null && typing == null) item(key = "zstatus") {
@@ -320,63 +327,13 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             setText("")
                             app.say(if (folder == "default") (if (audio) "/audio saves in Music again" else "/media saves in the usual places") else (if (audio) "/audio saves in " else "/media saves in ") + folder)
                         }
-                        links.isEmpty() -> app.say(if (audio) "Type /audio and a link" else "Type /media and a link")
+                        links.isEmpty() -> app.say(if (audio) "Type /audio and a link" else "Type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
                         links.any { MediaGrab.site(it) == null } -> app.say("Use links that start with https://")
                         else -> {
-                            val typed = text
                             setText("")
-                            app.say("Getting media...")
-                            app.scope.launch {
-                                // every link is read at the same time; the cards come in the order the links were pasted (the command shows on the first card only)
-                                // (at most 4 at a time, so a long list is not refused by the sites for asking too much at once)
-                                val gate = kotlinx.coroutines.sync.Semaphore(4)
-                                suspend fun ask(link: String) = MediaGrab.resolveAll(link, if (audio || MediaGrab.site(link) == "youtube") qtext else "").also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
-                                // a failure that is an answer (a private post, a post with nothing to save) is not asked again; anything else is
-                                fun final(e: Throwable?) = e?.message.orEmpty().let { m -> m.contains("private") || m.contains("nothing to save") }
-                                val t0 = Clock.now(); var k = 0
-                                val cmdText = (if (audio) "/audio " else "/media " + (if (links.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + (if (folder.isNotEmpty()) "/folder/$folder " else "") + links.joinToString(" ")
-                                // the cards of a link go in as soon as it is read, so a slow link does not hold up the others
-                                fun post(li: Int, items: List<MediaGrab.Item>) {
-                                    val link = links[li]
-                                    val qual = if (audio || MediaGrab.site(link) == "youtube") qtext else ""
-                                    items.forEachIndexed { n, it ->
-                                        val card = MediaGrab.card(link, it.info, qual, n, items.size)
-                                        if (k > 0 && n == 0) card.put("x", 1)
-                                        if (folder.isNotEmpty()) card.put("f", folder)
-                                        if (k == 0 && links.size > 1) card.put("l", org.json.JSONArray(links))
-                                        val m = LMsg(uid(), cmdText, maxOf(t0 + k, Clock.now()), emptyList()).also { x -> x.mcard = MediaGrab.cleanCard(card) }
-                                        chat.msgs.add(m); k++
-                                    }
-                                    app.persist()
-                                }
-                                val done = links.map { link -> async { gate.acquire(); try { runCatching { ask(link) } } finally { gate.release() } } }.awaitAll().toMutableList()
-                                // a link that failed is often only a busy site: it is asked again, one at a time, after a short pause
-                                for (round in 1..2) {
-                                    val again = done.indices.filter { done[it].isFailure && !final(done[it].exceptionOrNull()) }
-                                    if (again.isEmpty()) break
-                                    kotlinx.coroutines.delay(1500L * round)
-                                    for (i in again) done[i] = runCatching { ask(links[i]) }
-                                }
-                                done.forEachIndexed { li, r -> r.getOrNull()?.let { post(li, it) } }
-                                fun slow() = done.indices.filter { done[it].isFailure && !final(done[it].exceptionOrNull()) }
-                                // the services that read X (and other sites) fail on some posts for a while and then read them again: the
-                                // links that are still failing are asked again for about three minutes, in the background, and come in when they work
-                                val waited = slow().size
-                                if (waited > 0) {
-                                    app.say(if (waited > 1) "Still trying $waited links, they'll show up here" else "Still trying, it'll show up here")
-                                    for (wait in listOf(10, 20, 30, 45, 60)) {
-                                        kotlinx.coroutines.delay(wait * 1000L)
-                                        for (i in slow()) { done[i] = runCatching { ask(links[i]) }; done[i].getOrNull()?.let { post(i, it) } }
-                                        if (slow().isEmpty()) break
-                                    }
-                                }
-                                val left = links.filterIndexed { i, _ -> done[i].isFailure }
-                                if (left.isEmpty()) { if (waited > 0) app.say(if (waited > 1) "Got the rest" else "Got it"); return@launch }
-                                // the links that still failed go back in the box with the same command (when it is empty), so a tap on send tries them again
-                                if (chat.draft.isBlank()) setText(if (k == 0) typed else cmdText.substringBefore("http").trimEnd() + " " + left.joinToString(" "))
-                                val e = done.firstNotNullOfOrNull { it.exceptionOrNull() }
-                                app.say(if (k > 0 || left.size > 1) (if (left.size > 1) "${left.size} didn't work, tap send to retry" else "1 didn't work, tap send to retry") else if (e is MediaGrab.Fail) e.message ?: "Couldn't get it" else "Couldn't get it, try again")
-                            }
+                            // the command shows at once with a card for each link that tells how it is going; each real card takes its place
+                            val cmdText = (if (audio) "/audio " else "/media " + (if (links.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + (if (folder.isNotEmpty()) "/folder/$folder " else "") + links.joinToString(" ")
+                            startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, links, audio, qtext, folder))
                         }
                     }
                     return@pressTap

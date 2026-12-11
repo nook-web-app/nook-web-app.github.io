@@ -143,7 +143,8 @@ object MediaGrab {
     // the size asked for in "/media /2k link": "4k", "2k", "1080p" or "720p"; "" when none was typed
     fun quality(text: String): String = CMD.find(text.trim())?.groupValues?.get(1)?.lowercase().orEmpty()
     // the tallest picture each size allows (only YouTube has sizes; without one it is 2K at 60 pictures a second, the top is 4K at 30)
-    fun maxHeight(q: String) = when (q) { "4k" -> 2160; "1080p" -> 1080; "720p" -> 720; else -> 1440 }
+    // the size typed (the short side of the picture); none typed: 0, the best this phone plays (see DeviceCaps)
+    fun maxHeight(q: String) = when (q) { "4k" -> 2160; "2k" -> 1440; "1080p" -> 1080; "720p" -> 720; else -> 0 }
     // the name of the site as the link would show it
     fun domain(site: String, url: String = "") = when (site) { "x" -> "x.com"; "youtube" -> "youtube.com"; "tiktok" -> "tiktok.com"; "web" -> host(url).ifEmpty { "link" }; else -> "instagram.com" }
 
@@ -163,8 +164,10 @@ object MediaGrab {
     // the cards and the addresses of the files of a post, worked out together (the address of a file runs out, so it is asked again at
     // download); a post with several pictures or videos gives one item for each, and every item gets its card at once
     // light: only the addresses of the files (a download needs no picture and no size of the card, which cost seconds)
-    suspend fun resolveAll(url: String, q: String = "", light: Boolean = false): List<Item> = withContext(Dispatchers.IO) {
+    // onRead: told when the files are known and only the card's picture and size are left
+    suspend fun resolveAll(url: String, q: String = "", light: Boolean = false, onRead: (() -> Unit)? = null): List<Item> = withContext(Dispatchers.IO) {
         val raw = rawItems(url, q)
+        onRead?.invoke()
         if (light) return@withContext raw.map { (i, s) -> Item(i, s) }
         kotlinx.coroutines.coroutineScope { raw.map { (i, s) -> async { finish(i, s, q) } }.awaitAll() }
     }
@@ -207,8 +210,8 @@ object MediaGrab {
         }
         val pic = kotlinx.coroutines.withTimeoutOrNull(15_000) { thumb.await() } ?: siteThumb
         val secs = if (info.dur > 0) info.dur else dur[0]
-        // /audio: the size shown is the one of the mp3 that will be made (192 kbit a second is 24000 bytes), not the one of the video
-        val shown = if (q == "audio" && info.kind != "image" && secs > 0) secs * 24_000L + 70_000L else kotlinx.coroutines.withTimeoutOrNull(10_000) { size.await() } ?: 0L
+        // /audio: the size shown is the one of the mp3 that will be made (kbit a second / 8 is bytes), not the one of the video
+        val shown = if (q == "audio" && info.kind != "image" && secs > 0) secs * (AudioMp3.KBPS * 125L) + 70_000L else kotlinx.coroutines.withTimeoutOrNull(10_000) { size.await() } ?: 0L
         return Item(Info(info.site, info.title, info.author, pic, secs, info.kind, shown), src)
     }
 
@@ -402,7 +405,12 @@ object MediaGrab {
                 out.add(Info("x", title, "@$handle", u, 0, "image") to Src(full, "image/jpeg", "jpg"))
             } else {
                 val gif = type == "gif" || u.contains("/tweet_video/")
-                out.add(Info("x", title, "@$handle", v.optString("thumbnail_url").takeIf { it.startsWith("https://") }, v.optDouble("duration", 0.0).toInt(), if (gif) "gif" else "video") to Src(u, "video/mp4", "mp4"))
+                // every file X made of the video, when the service lists them: the best one this phone plays
+                val vs = v.optJSONArray("variants") ?: v.optJSONArray("formats")
+                val files = ArrayList<Pair<String, Int>>()
+                if (vs != null) for (i in 0 until vs.length()) { val f = vs.optJSONObject(i) ?: continue; if (f.optString("content_type", f.optString("container")).contains("mp4")) files.add(f.optString("url") to f.optInt("bitrate")) }
+                val file = xBest(files) ?: u
+                out.add(Info("x", title, "@$handle", v.optString("thumbnail_url").takeIf { it.startsWith("https://") }, v.optDouble("duration", 0.0).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
             }
         }
         if (out.isEmpty()) throw Fail("That post has nothing to save")
@@ -423,13 +431,12 @@ object MediaGrab {
             val pic = it.optString("media_url_https").takeIf { u -> u.startsWith("https://") }
             if (type == "photo") { if (pic != null) out.add(Info("x", title, "@$handle", pic, 0, "image") to Src(pic + "?name=orig", "image/jpeg", "jpg")); continue }
             val variants = it.optJSONObject("video_info")?.optJSONArray("variants") ?: continue
-            var best: JSONObject? = null
+            val files = ArrayList<Pair<String, Int>>()
             for (i in 0 until variants.length()) {
                 val v = variants.optJSONObject(i) ?: continue
-                if (!v.optString("content_type", v.optString("type")).contains("mp4")) continue
-                if (best == null || v.optInt("bitrate") > best.optInt("bitrate")) best = v
+                if (v.optString("content_type", v.optString("type")).contains("mp4")) files.add(v.optString("url") to v.optInt("bitrate"))
             }
-            val file = best?.optString("url").orEmpty().takeIf { u -> u.startsWith("https://") } ?: continue
+            val file = xBest(files) ?: continue
             val gif = type == "animated_gif" || file.contains("/tweet_video/")
             val ms = it.optJSONObject("video_info")?.optLong("duration_millis") ?: 0L
             out.add(Info("x", title, "@$handle", pic, (ms / 1000).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
@@ -465,6 +472,15 @@ object MediaGrab {
         return null
     }
 
+    // the file of an X video this phone plays: of the mp4 files X made (all H.264, the size is in the address), the one with the most data
+    // the phone plays (the full size where it can); when it plays none of them, the smallest
+    internal fun xBest(files: List<Pair<String, Int>>): String? {
+        val ok = files.filter { it.first.startsWith("https://") }
+        fun dims(u: String) = Regex("/(\\d+)x(\\d+)/").find(u)?.let { m -> m.groupValues[1].toInt() to m.groupValues[2].toInt() } ?: (0 to 0)
+        return (ok.filter { f -> dims(f.first).let { (w, h) -> DeviceCaps.ok("avc", w, h, 30) } }.maxByOrNull { it.second }
+            ?: ok.minByOrNull { f -> dims(f.first).let { (w, h) -> w.toLong() * h } })?.first
+    }
+
     // the file of an X video for the size asked for: the tallest one that fits, with the most data in it (X names the size in the address)
     internal fun xPick(files: List<Triple<String, Int, Int>>, maxH: Int): String? =
         files.filter { it.second in 1..maxH }.maxWithOrNull(compareBy({ it.second }, { it.third }))?.first ?: files.minByOrNull { it.second }?.first
@@ -485,7 +501,7 @@ object MediaGrab {
         return out
     }
 
-    // X has no sizes: the file with the most data is taken (the full size of the video, 4K at 30 where the post has it)
+    // X has no sizes to type: the best file this phone plays is taken (the full size of the video where it can, see xBest)
     private fun xResolve(user: String, id: String): List<Pair<Info, Src>> {
         // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
         fun real(e: Throwable?) = e is Fail && e.message?.contains("nothing to save") == true
@@ -569,14 +585,15 @@ object MediaGrab {
         return out
     }
 
-    // ---- YouTube: the extractor of NewPipe; 2K at 60 pictures a second unless a size is typed (the top is 4K at 30), joined with the best sound ----
+    // ---- YouTube: the extractor of NewPipe; the best this phone plays unless a size is typed, joined with the best sound ----
     private fun ytResolve(id: String, q: String): Pair<Info, Src> {
-        val first = runCatching { YtExtract.get(id, maxHeight(q), if (q == "4k") 30 else 60) }
+        val first = runCatching { YtExtract.get(id, maxHeight(q)) }
         first.getOrNull()?.let { g ->
-            val plain = Src(g.plain.url, "video/mp4", "mp4")
+            val plain = g.plain?.let { Src(it.url, "video/mp4", "mp4") }
             val v = g.video; val a = g.audio
-            val src = if (v != null && a != null) Src(v.url, if (v.webm) "video/webm" else "video/mp4", if (v.webm) "webm" else "mp4", audio = a.url, webm = v.webm, plain = plain, size = v.size, asize = a.size, altAudio = g.audioAlts) else Src(plain.url, plain.mime, plain.ext, altAudio = g.audioAlts)
-            val size = if (v != null && a != null) (if (v.size > 0 && a.size > 0) v.size + a.size else 0L) else g.plain.size
+            val src = if (v != null && a != null) Src(v.url, if (v.webm) "video/webm" else "video/mp4", if (v.webm) "webm" else "mp4", audio = a.url, webm = v.webm, plain = plain, size = v.size, asize = a.size, altAudio = g.audioAlts)
+                else Src(plain!!.url, plain.mime, plain.ext, altAudio = g.audioAlts)
+            val size = if (v != null && a != null) (if (v.size > 0 && a.size > 0) v.size + a.size else 0L) else g.plain?.size ?: 0L
             return Info("youtube", g.title.ifEmpty { "YouTube video" }, g.author, g.thumb ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg", g.dur, "video", size) to src
         }
         val e = first.exceptionOrNull()
@@ -907,31 +924,36 @@ object MediaGrab {
         try { return toGifPhone(clip) } catch (e: Exception) { throw Fail((first?.message ?: first?.javaClass?.simpleName ?: "") + " / " + (e.message ?: e.javaClass.simpleName)) }
     }
 
+    // the phone's own decoder: the same full size and real speed as the plain way (only a clip too big for the memory is made smaller)
     private fun toGifPhone(clip: File): ByteArray? {
         val r = android.media.MediaMetadataRetriever()
         try {
             r.setDataSource(clip.path)
             val durMs = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val count = if (Build.VERSION.SDK_INT >= 28) r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: 0 else 0
-            val fps = 10
+            val native = if (count > 1 && durMs > 0) count * 1000.0 / durMs else 0.0
+            val (step, fps) = ClipFrames.gifRate(native)
+            val want = if (count > 1) (count + step - 1) / step else maxOf(2, (maxOf(durMs, 300L) * fps / 1000).toInt())
             val frames = ArrayList<IntArray>(); var w = 0; var h = 0
             fun add(bm: android.graphics.Bitmap?) {
                 bm ?: return
-                if (w == 0) { w = minOf(360, bm.width); h = (bm.height * (w.toFloat() / bm.width)).toInt().coerceAtLeast(1) }
+                if (w == 0) {
+                    val fit = minOf(1.0, Math.sqrt(ClipFrames.budget() / (want.toDouble() * bm.width * bm.height)))
+                    w = (bm.width * fit).toInt().coerceAtLeast(16); h = (bm.height * (w.toFloat() / bm.width)).toInt().coerceAtLeast(1)
+                }
                 val soft = if (bm.config == android.graphics.Bitmap.Config.HARDWARE) bm.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else bm
-                val sc = if (soft.width == w) soft else android.graphics.Bitmap.createScaledBitmap(soft, w, h, true)
+                val sc = if (soft.width == w && soft.height == h) soft else android.graphics.Bitmap.createScaledBitmap(soft, w, h, true)
                 val px = IntArray(w * h); sc.getPixels(px, 0, w, 0, 0, w, h); frames.add(px)
+                if (sc !== bm) sc.recycle(); if (soft !== bm) soft.recycle(); bm.recycle()
             }
-            // frame by frame in order when the phone can (fast, and every picture is a real one), else by time
+            // frame by frame in order when the phone can (every picture is a real one), else by time
             if (Build.VERSION.SDK_INT >= 28 && count > 1) {
-                val step = maxOf(1, Math.round(count / (maxOf(durMs, 1L) / 1000f) / fps))
                 var i = 0
-                while (i < count && frames.size < 80) { runCatching { add(r.getFrameAtIndex(i)) }; i += step }
+                while (i < count && frames.size < 3000) { runCatching { add(r.getFrameAtIndex(i)) }; i += step }
             }
             if (frames.size < 2) {
                 frames.clear(); w = 0
-                val n = minOf(80, maxOf(2, (maxOf(durMs, 300L) * fps / 1000).toInt()))
-                for (i in 0 until n) runCatching { add(r.getFrameAtTime(i * 1_000_000L / fps, android.media.MediaMetadataRetriever.OPTION_CLOSEST)) }
+                for (i in 0 until minOf(3000, want)) runCatching { add(r.getFrameAtTime(i * 1_000_000L / fps, android.media.MediaMetadataRetriever.OPTION_CLOSEST)) }
             }
             if (frames.size < 2) throw Fail("no frames could be read")
             return Gif.encode(frames, w, h, fps)
@@ -1052,7 +1074,9 @@ object MediaGrab {
                 if (!got) throw lastErr ?: Fail("The download failed")
                 // an mp3 with the title, the artist and the picture of the video (if the phone cannot read the sound, it stays the sound as it came)
                 val wantMp3 = mp3On(ctx)
-                val coverImg = if (!wantMp3) null else AudioMp3.cover(cover?.takeIf { it.isNotEmpty() } ?: info.thumb) { u -> http.newCall(Request.Builder().url(u).header("User-Agent", DESKTOP).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size < 4_000_000 } else null } }
+                // the cover is the site's own picture at its full size; the card's small copy only when that one cannot be read
+                val fetchPic = { u: String -> http.newCall(Request.Builder().url(u).header("User-Agent", DESKTOP).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size < 8_000_000 } else null } }
+                val coverImg = if (!wantMp3) null else AudioMp3.cover(info.thumb, fetchPic) ?: AudioMp3.cover(cover?.takeIf { it.isNotEmpty() }, fetchPic)
                 val mp3 = File(tmp, "sound.mp3")
                 val made = if (!wantMp3) Result.failure<Unit>(IllegalStateException("m4a chosen")) else runCatching { AudioMp3.make(part, mp3, info.title, info.author.removePrefix("@"), coverImg) { p -> onProgress(0.5f + 0.4f * p) } }
                 made.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }

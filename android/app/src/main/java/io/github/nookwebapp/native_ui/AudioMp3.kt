@@ -7,6 +7,7 @@ import java.io.File
 
 // The sound of a video file (any sound the phone can play) made into an mp3 file with a title, an artist and a cover picture
 object AudioMp3 {
+    const val KBPS = 320
     // from: the downloaded file (the video, or the sound alone); to: the mp3; progress goes from 0 to 1
     fun make(from: File, to: File, title: String, artist: String, cover: ByteArray?, onProgress: (Float) -> Unit) {
         val ex = MediaExtractor()
@@ -83,10 +84,11 @@ object AudioMp3 {
     // took longer than the song itself on some phones
     private fun sink(out: java.io.OutputStream, rate: Int, channels: Int): PcmSink {
         val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 6)
-        return if (workers > 1 && Mp3Par.ok(rate, channels)) Mp3Par(out, rate, channels, workers) else Mp3(out, rate, channels)
+        // 320 kbit a second, the most an mp3 holds: the sound of the video loses as little as an mp3 allows
+        return if (workers > 1 && Mp3Par.ok(rate, channels)) Mp3Par(out, rate, channels, workers, KBPS) else Mp3(out, rate, channels, KBPS)
     }
 
-    // the cover: the picture of the card (a data address or a link) as a jpeg of at most 600 pixels, null when there is none
+    // the cover: a picture (a data address or a link) as a jpeg, at its own size up to 1400 pixels (the most music apps show), null when there is none
     fun cover(thumb: String?, fetch: (String) -> ByteArray?): ByteArray? {
         thumb ?: return null
         val raw = if (thumb.startsWith("data:image")) runCatching { android.util.Base64.decode(thumb.substringAfter("base64,"), android.util.Base64.DEFAULT) }.getOrNull()
@@ -95,8 +97,8 @@ object AudioMp3 {
         return runCatching {
             val bm = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
             val side = maxOf(bm.width, bm.height)
-            val sc = if (side > 600) android.graphics.Bitmap.createScaledBitmap(bm, bm.width * 600 / side, bm.height * 600 / side, true) else bm
-            val o = java.io.ByteArrayOutputStream(); sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, o); o.toByteArray()
+            val sc = if (side > 1400) android.graphics.Bitmap.createScaledBitmap(bm, bm.width * 1400 / side, bm.height * 1400 / side, true) else bm
+            val o = java.io.ByteArrayOutputStream(); sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, o); o.toByteArray()
         }.getOrNull()
     }
 }

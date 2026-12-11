@@ -43,7 +43,7 @@ class MediaGrabTest {
         assertEquals("", MediaGrab.quality("/media https://x.com/a/status/1"))
         assertEquals("720p", MediaGrab.quality("/media /720p https://x.com/a/status/1"))
         assertEquals("/8k", MediaGrab.command("/media /8k https://x.com/a/status/1"))
-        assertEquals(2160, MediaGrab.maxHeight("4k")); assertEquals(1440, MediaGrab.maxHeight("2k")); assertEquals(1440, MediaGrab.maxHeight("")); assertEquals(720, MediaGrab.maxHeight("720p"))
+        assertEquals(2160, MediaGrab.maxHeight("4k")); assertEquals(1440, MediaGrab.maxHeight("2k")); assertEquals(0, MediaGrab.maxHeight("")); assertEquals(720, MediaGrab.maxHeight("720p"))
         assertEquals("youtube.com", MediaGrab.domain("youtube")); assertEquals("x.com", MediaGrab.domain("x")); assertEquals("instagram.com", MediaGrab.domain("instagram"))
     }
 
@@ -60,6 +60,35 @@ class MediaGrabTest {
         assertEquals("https://video.twimg.com/v/vid/1280x720/a.mp4", MediaGrab.xPick(f, 720))
         assertEquals("https://video.twimg.com/v/vid/1920x1080/a.mp4", MediaGrab.xPick(f, 2160))
         assertEquals("https://video.twimg.com/v/vid/480x270/a.mp4", MediaGrab.xPick(f, 100))
+    }
+
+    @Test fun phoneLimits() {
+        // before the phone is read: up to 1440p at 60 and 4K at 30
+        DeviceCaps.use(null)
+        assertTrue(DeviceCaps.ok("vp9", 3840, 2160, 30)); assertFalse(DeviceCaps.ok("vp9", 3840, 2160, 60)); assertTrue(DeviceCaps.ok("avc", 1080, 1920, 60))
+        // a phone that plays 4K at 30 (and 1440p at 60) but not 4K at 60 or 8K; sizes x rates (30, 60, 120), smallest first
+        val f = BooleanArray(21)
+        for (si in 0..4) f[si * 3] = true
+        for (si in 0..3) f[si * 3 + 1] = true
+        DeviceCaps.use(mapOf("avc" to f, "vp9" to f, "hevc" to f, "av1" to BooleanArray(21)))
+        assertTrue(DeviceCaps.ok("vp9", 3840, 2160, 30)); assertTrue(DeviceCaps.ok("vp9", 2160, 3840, 25))
+        assertFalse(DeviceCaps.ok("vp9", 3840, 2160, 60)); assertFalse(DeviceCaps.ok("vp9", 7680, 4320, 30)); assertFalse(DeviceCaps.ok("av1", 1280, 720, 30))
+        assertTrue(DeviceCaps.ok("avc", 1080, 1920, 60)); assertTrue(DeviceCaps.ok("avc", 1080, 1350, 30))
+        assertEquals("4K at 30", DeviceCaps.best())
+        // an X video: the best file the phone plays
+        val files = listOf("https://video.twimg.com/v/vid/avc1/1280x720/a.mp4" to 2176000, "https://video.twimg.com/v/vid/avc1/3840x2160/a.mp4" to 25000000, "https://video.twimg.com/v/vid/avc1/7680x4320/a.mp4" to 90000000)
+        assertEquals("https://video.twimg.com/v/vid/avc1/3840x2160/a.mp4", MediaGrab.xBest(files))
+        // a phone that plays 8K at 60
+        DeviceCaps.use(mapOf("avc" to BooleanArray(21) { it % 3 != 2 }))
+        assertEquals("8K at 60", DeviceCaps.best())
+        assertEquals("https://video.twimg.com/v/vid/avc1/7680x4320/a.mp4", MediaGrab.xBest(files))
+        DeviceCaps.use(null)
+        assertEquals("vp9", DeviceCaps.family("vp09.00.51.08")); assertEquals("avc", DeviceCaps.family("avc1.640028")); assertEquals("av1", DeviceCaps.family("av01.0.12M.08")); assertEquals("hevc", DeviceCaps.family("hev1.1.6.L150"))
+    }
+
+    @Test fun gifSpeed() {
+        assertEquals(1 to 30, ClipFrames.gifRate(29.97)); assertEquals(2 to 30, ClipFrames.gifRate(60.0)); assertEquals(1 to 50, ClipFrames.gifRate(50.0)); assertEquals(3 to 40, ClipFrames.gifRate(120.0))
+        assertEquals(1 to 12, ClipFrames.gifRate(0.0))
     }
 
     @Test fun sites() {

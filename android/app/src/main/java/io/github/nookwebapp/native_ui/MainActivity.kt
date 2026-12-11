@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
         if (intent?.getStringExtra("open").let { it == "answer" || it == "ring" }) answerCover.value = true
         enableEdgeToEdge()
         Photos.cacheDir = cacheDir
+        // what this phone's video chips play (read once per phone and kept), for /media
+        Thread { runCatching { DeviceCaps.init(applicationContext) } }.start()
         // Nook Test: the look chosen in its settings (the new one unless it was turned off there)
         if (BuildConfig.NOOK_TEST) Look.fresh = getSharedPreferences("look", 0).getBoolean("fresh", true)
         Notify.channel(this)

@@ -35,29 +35,34 @@ object YtExtract {
 
     class Part(val url: String, val size: Long, val webm: Boolean)
     // plain: one file with picture and sound together (up to 720p); video and audio: the best picture and sound as two files
-    class Got(val title: String, val author: String, val dur: Int, val thumb: String?, val plain: Part, val video: Part?, val audio: Part?, val audioAlts: List<Part> = emptyList())
+    class Got(val title: String, val author: String, val dur: Int, val thumb: String?, val plain: Part?, val video: Part?, val audio: Part?, val audioAlts: List<Part> = emptyList())
 
     private fun sizeOf(item: org.schabi.newpipe.extractor.services.youtube.ItagItem?): Long = item?.contentLength?.takeIf { it > 0 } ?: 0L
 
-    // the tallest picture the size asked for allows (4K only with 30 pictures a second; a 4K video that has only 60 goes down to the
-    // next size) and, at that size, the one with the most data; the codec AV1 is left out, the phone's file joiner does not take it everywhere
-    fun get(id: String, maxH: Int, maxFps: Int): Got {
+    // the size of a video as its name says it (1080p is the short side: a vertical 1080x1920 video is 1080p too)
+    private fun short(s: org.schabi.newpipe.extractor.stream.VideoStream) = if (s.width > 0 && s.height > 0) minOf(s.width, s.height) else s.height
+
+    // the biggest picture this phone plays (its codec, size and frame rate, see DeviceCaps), within the size typed (maxShort, 0: none),
+    // and at that size the most pictures a second and the most data; the codec AV1 is left out, the phone's file joiner does not take it everywhere
+    fun get(id: String, maxShort: Int): Got {
         init()
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-        val whole = info.videoStreams.filter { !it.isVideoOnly && it.isUrl && it.format?.mimeType == "video/mp4" }.maxByOrNull { it.height }
-            ?: throw MediaGrab.Fail("Couldn't find sound for that video")
-        val plain = Part(whole.content, sizeOf(whole.itagItem), false)
+        // the one file with picture and sound together: the site does not always hand it out, the two files below are enough then
+        val whole = info.videoStreams.filter { !it.isVideoOnly && it.isUrl && it.format?.mimeType == "video/mp4" }.maxByOrNull { short(it) }
+        val plain = whole?.let { Part(it.content, sizeOf(it.itagItem), false) }
         val dash = info.videoOnlyStreams.filter { s ->
-            s.isUrl && s.isVideoOnly && s.height in 1..maxH && s.codec?.startsWith("av01", true) != true &&
-                (s.format?.mimeType == "video/mp4" || s.format?.mimeType == "video/webm") && (s.height <= 1080 || s.fps <= maxFps) && (maxFps >= 60 || s.fps <= maxFps)
-        }.maxWithOrNull(compareBy({ it.height }, { it.fps }, { it.bitrate }))
+            s.isUrl && s.isVideoOnly && short(s) > 0 && (maxShort <= 0 || short(s) <= maxShort) && s.codec?.startsWith("av01", true) != true &&
+                (s.format?.mimeType == "video/mp4" || s.format?.mimeType == "video/webm") &&
+                DeviceCaps.ok(DeviceCaps.family(s.codec ?: if (s.format?.mimeType == "video/webm") "vp9" else "avc"), s.width, s.height, s.fps)
+        }.maxWithOrNull(compareBy({ short(it) }, { it.fps }, { it.bitrate }))
         var video: Part? = null; var audio: Part? = null
-        if (dash != null && dash.height >= whole.height) {
+        if (dash != null && (whole == null || short(dash) >= short(whole))) {
             val webm = dash.format?.mimeType == "video/webm"
             // sound of the same kind of file: m4a goes with mp4, opus with webm
             val a = info.audioStreams.filter { it.isUrl && it.format?.mimeType == (if (webm) "audio/webm" else "audio/mp4") }.maxByOrNull { it.averageBitrate }
             if (a != null) { video = Part(dash.content, sizeOf(dash.itagItem), webm); audio = Part(a.content, sizeOf(a.itagItem), webm) }
         }
+        if (plain == null && (video == null || audio == null)) throw MediaGrab.Fail("Couldn't find sound for that video")
         val thumb = info.thumbnails.maxByOrNull { it.height }?.url?.takeIf { it.startsWith("https://") }
         // every other sound file of the video (other formats, other clients of the site), best first: a sound that one address refuses
         // is asked for at the next one

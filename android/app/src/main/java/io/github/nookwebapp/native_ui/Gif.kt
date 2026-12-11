@@ -116,8 +116,10 @@ object Gif {
         val table = IntArray(1 shl 20)
         val shown = IntArray(P)
         val idx = ByteArray(P)
-        val dl = maxOf(2, Math.round(100.0 / fps).toInt())
         for (f in fr.indices) {
+            // a gif counts time in hundredths of a second: each frame gets its share so the whole plays at the clip's real speed
+            // (30 a second is 3, 4, 3, 3, 4, 3 ... not 3 every time, which would play 10% fast)
+            val dl = maxOf(2, (Math.round((f + 1) * 100.0 / fps) - Math.round(f * 100.0 / fps)).toInt())
             val px = fr[f]
             for (p in 0 until P) {
                 val y = p / w; val x = p % w

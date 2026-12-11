@@ -86,6 +86,34 @@ class MediaGrabTest {
         assertEquals("vp9", DeviceCaps.family("vp09.00.51.08")); assertEquals("avc", DeviceCaps.family("avc1.640028")); assertEquals("av1", DeviceCaps.family("av01.0.12M.08")); assertEquals("hevc", DeviceCaps.family("hev1.1.6.L150"))
     }
 
+    @Test fun reddit() {
+        assertEquals("reddit", MediaGrab.site("https://www.reddit.com/r/pics/s/WPEDp8HV59"))
+        assertEquals("reddit", MediaGrab.site("https://www.reddit.com/r/pics/comments/1ygca6b/a_title/"))
+        assertEquals("reddit", MediaGrab.site("https://redd.it/1ygca6b"))
+        assertEquals("reddit", MediaGrab.site("https://v.redd.it/abc123"))
+        assertEquals("web", MediaGrab.site("https://www.reddit.com/r/pics/"))
+        assertEquals("Reddit", MediaGrab.siteName("reddit"))
+        // a video of Reddit's own (dash_url is not read in a test: the plain file is used)
+        val vid = JSONObject("""{"title":"a clip","author":"sam","subreddit":"pics","secure_media":{"reddit_video":{"fallback_url":"https://v.redd.it/abc/DASH_1080.mp4?source=fallback","duration":12,"is_gif":false}},
+            "preview":{"images":[{"source":{"url":"https://preview.redd.it/abc.jpg?width=1080"}}]}}""")
+        val v = MediaGrab.rdParse(vid)
+        assertEquals(1, v.size); assertEquals("video", v[0].first.kind); assertEquals(12, v[0].first.dur); assertEquals("u/sam", v[0].first.author)
+        assertEquals("https://v.redd.it/abc/DASH_1080.mp4?source=fallback", v[0].second.url)
+        // a gallery: every picture at its full size on i.redd.it
+        val gal = JSONObject("""{"title":"pics","author":"sam","gallery_data":{"items":[{"media_id":"aaa"},{"media_id":"bbb"}]},
+            "media_metadata":{"aaa":{"status":"valid","e":"Image","m":"image/png","s":{"u":"https://preview.redd.it/aaa.png?width=640"}},"bbb":{"status":"valid","e":"Image","m":"image/jpg","s":{"u":"https://preview.redd.it/bbb.jpg"}}}}""")
+        val g = MediaGrab.rdParse(gal)
+        assertEquals(listOf("https://i.redd.it/aaa.png", "https://i.redd.it/bbb.jpg"), g.map { it.second.url })
+        // one picture
+        val img = MediaGrab.rdParse(JSONObject("""{"title":"cat","author":"sam","url_overridden_by_dest":"https://i.redd.it/xyz.jpeg"}"""))
+        assertEquals("https://i.redd.it/xyz.jpeg", img[0].second.url); assertEquals("image", img[0].first.kind)
+        // a crosspost: the files of the post it came from
+        val cross = MediaGrab.rdParse(JSONObject("""{"title":"again","author":"kim","crosspost_parent_list":[{"url_overridden_by_dest":"https://i.redd.it/orig.png"}]}"""))
+        assertEquals("https://i.redd.it/orig.png", cross[0].second.url); assertEquals("again", cross[0].first.title)
+        // text only
+        assertTrue(runCatching { MediaGrab.rdParse(JSONObject("""{"title":"words","author":"sam","url":"https://www.reddit.com/r/pics/comments/1/words/"}""")) }.exceptionOrNull()?.message!!.contains("nothing to save"))
+    }
+
     @Test fun gifSpeed() {
         assertEquals(1 to 30, ClipFrames.gifRate(29.97)); assertEquals(2 to 30, ClipFrames.gifRate(60.0)); assertEquals(1 to 50, ClipFrames.gifRate(50.0)); assertEquals(3 to 40, ClipFrames.gifRate(120.0))
         assertEquals(1 to 12, ClipFrames.gifRate(0.0))

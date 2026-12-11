@@ -36,6 +36,11 @@ object MediaGrab {
 
     private val X_POST = Regex("^https?://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/([^/?#]+)/status(?:es)?/(\\d{1,20})", RegexOption.IGNORE_CASE)
     private val IG_POST = Regex("^https?://(?:www\\.)?instagram\\.com/(?:[\\w.]+/)?(p|reel|reels|tv)/([\\w-]+)", RegexOption.IGNORE_CASE)
+    // Reddit: a post (comments/<id>), a share link (r/<sub>/s/<code>, it leads to the post), a short link (redd.it/<id>) or a video link (v.redd.it)
+    private val RD = Regex("^https?://(?:(?:(?:www|old|new|m|np|amp|sh)\\.)?reddit\\.com/(?:r/[^/\\s]+/(?:comments|s)/|comments/|u(?:ser)?/[^/\\s]+/comments/)|(?:redd\\.it|v\\.redd\\.it)/)\\S+", RegexOption.IGNORE_CASE)
+    private val RD_ID = Regex("reddit\\.com/(?:r/[^/]+/|u(?:ser)?/[^/]+/)?comments/([a-z0-9]+)", RegexOption.IGNORE_CASE)
+    // Reddit asks apps to name themselves this way
+    private const val RD_UA = "android:io.github.nookwebapp:3 (Nook media saver)"
     private val TT = Regex("^https?://(?:www\\.|m\\.|vm\\.|vt\\.)?tiktok\\.com/\\S+", RegexOption.IGNORE_CASE)
     private val YT_ID = Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|embed/|live/)|youtu\\.be/)([\\w-]{6,})", RegexOption.IGNORE_CASE)
     private val WEB = Regex("^https://[^/\\s]+\\.[^/\\s]+", RegexOption.IGNORE_CASE)
@@ -147,7 +152,7 @@ object MediaGrab {
     // the size typed (the short side of the picture); none typed: 0, the best this phone plays (see DeviceCaps)
     fun maxHeight(q: String) = when (q) { "4k" -> 2160; "2k" -> 1440; "1080p" -> 1080; "720p" -> 720; else -> 0 }
     // the name of the site as the link would show it
-    fun domain(site: String, url: String = "") = when (site) { "x" -> "x.com"; "youtube" -> "youtube.com"; "tiktok" -> "tiktok.com"; "web" -> host(url).ifEmpty { "link" }; else -> "instagram.com" }
+    fun domain(site: String, url: String = "") = when (site) { "x" -> "x.com"; "youtube" -> "youtube.com"; "tiktok" -> "tiktok.com"; "reddit" -> "reddit.com"; "web" -> host(url).ifEmpty { "link" }; else -> "instagram.com" }
 
     // "x", "youtube", "instagram" or "tiktok"; null for any other link
     fun site(url: String): String? = when {
@@ -155,12 +160,13 @@ object MediaGrab {
         YT_ID.containsMatchIn(url) -> "youtube"
         IG_POST.containsMatchIn(url) -> "instagram"
         TT.containsMatchIn(url) -> "tiktok"
+        RD.containsMatchIn(url) -> "reddit"
         // any other web link: the page (or the file itself) is read for what it holds
         url.length < 600 && WEB.containsMatchIn(url) -> "web"
         else -> null
     }
     fun host(url: String) = runCatching { java.net.URI(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
-    fun siteName(site: String, url: String = "") = when (site) { "x" -> "X"; "youtube" -> "YouTube"; "tiktok" -> "TikTok"; "web" -> host(url).ifEmpty { "Web" }; else -> "Instagram" }
+    fun siteName(site: String, url: String = "") = when (site) { "x" -> "X"; "youtube" -> "YouTube"; "tiktok" -> "TikTok"; "reddit" -> "Reddit"; "web" -> host(url).ifEmpty { "Web" }; else -> "Instagram" }
 
     // the cards and the addresses of the files of a post, worked out together (the address of a file runs out, so it is asked again at
     // download); a post with several pictures or videos gives one item for each, and every item gets its card at once
@@ -218,6 +224,7 @@ object MediaGrab {
             "youtube" -> listOf(ytResolve(YT_ID.find(url)!!.groupValues[1], q))
             "instagram" -> igResolve(IG_POST.find(url)!!.let { it.groupValues[1] to it.groupValues[2] })
             "tiktok" -> ttResolve(url)
+            "reddit" -> rdResolve(url)
             "web" -> webResolve(url)
             else -> throw Fail(if (url.startsWith("https://")) "That link is too long" else "Use a link that starts with https://")
         }
@@ -790,6 +797,124 @@ object MediaGrab {
         throw Fail("Couldn't open that TikTok")
     }
 
+    // ---- Reddit: the post's own data (Reddit's open JSON), its video joined with its sound, every picture of a gallery at full size,
+    // and a post that only links somewhere (RedGIFs, YouTube, X...) read at that place ----
+    private val noFollow: OkHttpClient by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).callTimeout(12, TimeUnit.SECONDS).build() }
+    private fun rdGet(url: String): String {
+        val rq = Request.Builder().url(url).header("User-Agent", RD_UA).header("Accept", "application/json").build()
+        quick.newCall(rq).execute().use { r ->
+            if (r.code == 403 || r.code == 429) throw Fail("Reddit didn't let us read that post, try again soon")
+            if (r.code == 404) throw Fail("That post is gone or private")
+            if (!r.isSuccessful) throw Fail("Reddit answered " + r.code)
+            return r.body?.string() ?: ""
+        }
+    }
+    // the id of the post: in the link, or where a share or short link leads
+    private fun rdId(url: String): String {
+        RD_ID.find(url)?.let { return it.groupValues[1] }
+        var at = url
+        repeat(4) {
+            val loc = noFollow.newCall(Request.Builder().url(at).header("User-Agent", RD_UA).build()).execute().use { r -> r.header("Location")?.let { r.request.url.resolve(it)?.toString() } }
+                ?: throw Fail("That Reddit link leads nowhere")
+            RD_ID.find(loc)?.let { return it.groupValues[1] }
+            at = loc
+        }
+        throw Fail("That Reddit link leads nowhere")
+    }
+    private fun rdResolve(url: String): List<Pair<Info, Src>> {
+        val id = rdId(url)
+        val arr = runCatching { org.json.JSONArray(rdGet("https://www.reddit.com/comments/$id.json?raw_json=1")) }.getOrElse { e ->
+            if (e is Fail) throw e
+            throw Fail("Couldn't read that Reddit post")
+        }
+        val p0 = arr.optJSONObject(0)?.optJSONObject("data")?.optJSONArray("children")?.optJSONObject(0)?.optJSONObject("data") ?: throw Fail("Couldn't read that Reddit post")
+        return rdParse(p0)
+    }
+    internal fun rdParse(p0: JSONObject): List<Pair<Info, Src>> {
+        // a crosspost keeps its files in the post it came from
+        val p = p0.optJSONArray("crosspost_parent_list")?.optJSONObject(0) ?: p0
+        val title = p0.optString("title").ifEmpty { "Reddit" }.take(200)
+        val author = p0.optString("author").takeIf { it.isNotEmpty() && it != "[deleted]" }?.let { "u/$it" } ?: ("r/" + p0.optString("subreddit"))
+        val cover = p.optJSONObject("preview")?.optJSONArray("images")?.optJSONObject(0)?.optJSONObject("source")?.optString("url")?.takeIf { it.startsWith("https://") }
+        // 1. a video of Reddit's own (a gif posted on Reddit is a video without sound)
+        val rv = p.optJSONObject("secure_media")?.optJSONObject("reddit_video") ?: p.optJSONObject("media")?.optJSONObject("reddit_video")
+            ?: p.optJSONObject("preview")?.optJSONObject("reddit_video_preview")
+        if (rv != null) {
+            val fallback = rv.optString("fallback_url").takeIf { it.startsWith("https://") } ?: throw Fail("Couldn't find that video")
+            val gif = rv.optBoolean("is_gif")
+            val info = Info("reddit", title, author, cover, rv.optInt("duration"), if (gif) "gif" else "video")
+            val plain = Src(fallback, "video/mp4", "mp4")
+            val dash = rv.optString("dash_url").takeIf { it.startsWith("https://") }
+            val parts = if (gif || dash == null) null else runCatching { rdDash(dash) }.getOrNull()
+            return listOf(info to (if (parts?.second != null) Src(parts.first, "video/mp4", "mp4", audio = parts.second, plain = plain) else if (parts != null) Src(parts.first, "video/mp4", "mp4") else plain))
+        }
+        // 2. a gallery: every picture (or moving picture) at its full size
+        val meta = p.optJSONObject("media_metadata")
+        val items = p.optJSONObject("gallery_data")?.optJSONArray("items")
+        if (meta != null && items != null && items.length() > 0) {
+            val out = ArrayList<Pair<Info, Src>>()
+            for (i in 0 until items.length()) {
+                val mid = items.optJSONObject(i)?.optString("media_id").orEmpty()
+                val m = meta.optJSONObject(mid) ?: continue
+                if (m.optString("status") != "valid" && m.has("status")) continue
+                val ext = when (m.optString("m")) { "image/png" -> "png"; "image/gif" -> "gif"; "image/webp" -> "webp"; else -> "jpg" }
+                val s = m.optJSONObject("s")
+                if (m.optString("e") == "AnimatedImage") {
+                    val mp4 = s?.optString("mp4")?.takeIf { it.startsWith("https://") }
+                    val gifU = s?.optString("gif")?.takeIf { it.startsWith("https://") }
+                    if (gifU != null) out.add(Info("reddit", title, author, gifU, 0, "image") to Src(gifU, "image/gif", "gif"))
+                    else if (mp4 != null) out.add(Info("reddit", title, author, cover, 0, "gif") to Src(mp4, "video/mp4", "mp4"))
+                    continue
+                }
+                val full = "https://i.redd.it/$mid.$ext"
+                val shown = s?.optString("u")?.takeIf { it.startsWith("https://") } ?: full
+                out.add(Info("reddit", title, author, shown, 0, "image") to Src(full, if (ext == "jpg") "image/jpeg" else "image/$ext", ext))
+            }
+            if (out.isNotEmpty()) return out
+        }
+        // 3. a picture of Reddit's own
+        val link = p.optString("url_overridden_by_dest").ifEmpty { p.optString("url") }
+        if (Regex("^https://i\\.redd\\.it/", RegexOption.IGNORE_CASE).containsMatchIn(link)) {
+            val ext = Regex("\\.(png|gif|webp|jpe?g)(?:[?#]|$)", RegexOption.IGNORE_CASE).find(link)?.groupValues?.get(1)?.lowercase()?.replace("jpeg", "jpg") ?: "jpg"
+            return listOf(Info("reddit", title, author, cover ?: link, 0, "image") to Src(link, if (ext == "jpg") "image/jpeg" else "image/$ext", ext))
+        }
+        // 4. a link to another site: that site is read (RedGIFs here, the others as usual)
+        if (link.startsWith("https://") && !link.contains("reddit.com/")) {
+            Regex("redgifs\\.com/(?:watch|ifr|i)/([a-z0-9]+)", RegexOption.IGNORE_CASE).find(link)?.let { return listOf(redgifs(it.groupValues[1], title, author)) }
+            if (site(link) != null && site(link) != "reddit") return rawItemsFresh(link, "").map { (i, s) -> Info("reddit", title, author, i.thumb ?: cover, i.dur, i.kind, i.size) to s }
+        }
+        throw Fail("That post has nothing to save")
+    }
+    // the video of a Reddit video: the best picture file this phone plays and the sound file, from the list of its files (DASH)
+    private fun rdDash(dash: String): Pair<String, String?> {
+        val xml = quickGet(dash)
+        val base = dash.substringBefore('?').substringBeforeLast('/') + "/"
+        class Rep(val attrs: String, val file: String) { fun num(k: String) = Regex("\\b$k=\"([\\d.]+)").find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0 }
+        val reps = Regex("<Representation([^>]*)>(.*?)</Representation>", RegexOption.DOT_MATCHES_ALL).findAll(xml).mapNotNull { m ->
+            Regex("<BaseURL>([^<]+)</BaseURL>").find(m.groupValues[2])?.groupValues?.get(1)?.trim()?.let { Rep(m.groupValues[1], it) }
+        }.toList()
+        val audio = reps.filter { it.attrs.contains("audioSamplingRate") || it.file.contains("audio", true) }
+        val video = reps - audio.toSet()
+        val v = video.filter { DeviceCaps.ok("avc", it.num("width").toInt(), it.num("height").toInt(), it.num("frameRate").toInt()) }.maxByOrNull { it.num("bandwidth") }
+            ?: video.minByOrNull { it.num("height") } ?: throw Fail("Couldn't find that video")
+        val a = audio.maxByOrNull { it.num("bandwidth") }
+        fun abs(f: String) = if (f.startsWith("https://")) f else base + f
+        return abs(v.file) to a?.let { abs(it.file) }
+    }
+    // RedGIFs: its open API hands out a short token, then the file of the clip at its full size
+    @Volatile private var rgToken: Pair<Long, String>? = null
+    private fun redgifs(id: String, title: String, author: String): Pair<Info, Src> {
+        val tok = rgToken?.takeIf { System.currentTimeMillis() - it.first < 20 * 60_000L }?.second
+            ?: JSONObject(quickGet("https://api.redgifs.com/v2/auth/temporary")).optString("token").also { rgToken = System.currentTimeMillis() to it }
+        val rq = Request.Builder().url("https://api.redgifs.com/v2/gifs/" + id.lowercase()).header("User-Agent", RD_UA).header("Authorization", "Bearer $tok").build()
+        val g = quick.newCall(rq).execute().use { r -> if (r.code == 404) throw Fail("That clip is gone"); if (!r.isSuccessful) throw Fail("RedGIFs answered " + r.code); JSONObject(r.body?.string() ?: "") }.optJSONObject("gif") ?: throw Fail("Couldn't read that clip")
+        val u = g.optJSONObject("urls")
+        val file = (u?.optString("hd")?.takeIf { it.startsWith("https://") } ?: u?.optString("sd")?.takeIf { it.startsWith("https://") }) ?: throw Fail("Couldn't find that clip")
+        val poster = u?.optString("poster")?.takeIf { it.startsWith("https://") } ?: u?.optString("thumbnail")?.takeIf { it.startsWith("https://") }
+        // a clip with sound is a video; one without is a gif
+        return Info("reddit", title, author, poster, g.optDouble("duration", 0.0).toInt(), if (g.optBoolean("hasAudio", true)) "video" else "gif") to Src(file, "video/mp4", "mp4")
+    }
+
     // ---- any other link: a file itself is taken as it is; a page is read for its video and picture addresses ----
     private fun webResolve(url: String): List<Pair<Info, Src>> {
         val b = Request.Builder().url(url).header("User-Agent", DESKTOP).header("Accept-Language", "en-US,en;q=0.9").build()
@@ -857,7 +982,7 @@ object MediaGrab {
     fun cleanCard(o: JSONObject?): JSONObject? {
         o ?: return null
         val u = o.optString("u"); val s = o.optString("s")
-        if (!u.startsWith("https://") || u.length > 600 || s !in setOf("x", "youtube", "instagram", "tiktok", "web") || site(u) != s) return null
+        if (!u.startsWith("https://") || u.length > 600 || s !in setOf("x", "youtube", "instagram", "tiktok", "reddit", "web") || site(u) != s) return null
         val out = JSONObject().put("u", u).put("s", s).put("t", o.optString("t").take(200)).put("a", o.optString("a").take(80))
             .put("k", o.optString("k").takeIf { it in setOf("video", "gif", "image") } ?: "video").put("d", o.optInt("d").coerceIn(0, 86_400))
             .put("z", o.optLong("z").coerceIn(0L, 100_000_000_000L))

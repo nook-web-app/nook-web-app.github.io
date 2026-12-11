@@ -91,6 +91,8 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
     w.failed = false
     w.job = app.scope.launch {
         val link = w.link
+        // the owner asked for it: a card never comes faster than 0.8 to 2.3 seconds (at random), so it feels like it was fetched
+        val shownAt = System.currentTimeMillis() + kotlin.random.Random.nextLong(800, 2301)
         suspend fun ask(): Result<List<MediaGrab.Item>> = runCatching {
             MediaGrab.quickReady(link, b.qualFor(link))
                 .also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
@@ -107,7 +109,7 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
         // the first tries are over: in the order pasted, or now when the other links are already in
         // a card comes in as soon as its link is read (a slow link never holds up the others)
         if (b.first[w.index] == null) b.first[w.index] = r
-        r.getOrNull()?.let { postCards(app, chat, b, w.index, it) }
+        r.getOrNull()?.let { delay(shownAt - System.currentTimeMillis()); postCards(app, chat, b, w.index, it) }
         if (r.isSuccess) return@launch
         // the services that read X (and other sites) fail on some posts for a while and then read them again: the link is asked
         // again for about three minutes, and its card comes in when it works

@@ -60,15 +60,30 @@ fun startMediaBatch(app: AppState, chat: LChat, b: MediaBatch) {
 
 private fun postCards(app: AppState, chat: LChat, b: MediaBatch, li: Int, items: List<MediaGrab.Item>) {
     val link = b.links[li]
+    val msgs = ArrayList<LMsg>()
     items.forEachIndexed { n, it ->
         val card = MediaGrab.card(link, it.info, b.qualFor(link), n, items.size)
         if (b.posted > 0 && n == 0) card.put("x", 1)
         if (b.folder.isNotEmpty()) card.put("f", b.folder)
         if (b.posted == 0 && b.links.size > 1) card.put("l", org.json.JSONArray(b.links))
         val m = LMsg(uid(), b.cmdText, maxOf(b.t0 + b.posted, Clock.now()), emptyList()).also { x -> x.mcard = MediaGrab.cleanCard(card) }
-        chat.msgs.add(m); b.posted++
+        chat.msgs.add(m); msgs.add(m); b.posted++
     }
     app.persist()
+    // the card's picture, size and length are worked out after it is shown, and filled in when they come
+    app.scope.launch {
+        val full = runCatching { MediaGrab.fullReady(link, b.qualFor(link)) }.getOrNull() ?: return@launch
+        msgs.forEachIndexed { n, m ->
+            val f = full.getOrNull(n)?.info ?: return@forEachIndexed
+            val c = m.mcard ?: return@forEachIndexed
+            val nc = org.json.JSONObject(c.toString())
+            f.thumb?.let { nc.put("i", it) }
+            if (f.size > 0) nc.put("z", f.size)
+            if (f.dur > 0) nc.put("d", f.dur)
+            MediaGrab.cleanCard(nc)?.let { m.mcard = it }
+        }
+        app.persist()
+    }
     b.waits.removeAll { it.index == li }
     if (b.waits.isEmpty()) MediaWaits.batches.remove(b)
 }
@@ -87,7 +102,7 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
     w.job = app.scope.launch {
         val link = w.link
         suspend fun ask(): Result<List<MediaGrab.Item>> = runCatching {
-            MediaGrab.resolveReady(link, b.qualFor(link), onRead = { app.scope.launch { if (!w.failed) w.state = "Making the preview" } })
+            MediaGrab.quickReady(link, b.qualFor(link))
                 .also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
         }
         suspend fun once(): Result<List<MediaGrab.Item>> = if (gate != null) { gate.acquire(); try { ask() } finally { gate.release() } } else ask()

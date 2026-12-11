@@ -171,23 +171,33 @@ object MediaGrab {
         if (light) return@withContext raw.map { (i, s) -> Item(i, s) }
         kotlinx.coroutines.coroutineScope { raw.map { (i, s) -> async { finish(i, s, q) } }.awaitAll() }
     }
-    // a link pasted in the box is read at once, before send is tapped: send then finds its cards ready (or on the way)
-    private val warmed = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, kotlinx.coroutines.Deferred<List<Item>>>>()
+    // a link pasted in the box is read at once, before send is tapped: send then finds its cards ready (or on the way).
+    // Two steps: the files of the link (enough for the card), then the card's own picture and size (which can take seconds)
+    private class Warm(val t: Long, val raw: kotlinx.coroutines.Deferred<List<Pair<Info, Src>>>, val full: kotlinx.coroutines.Deferred<List<Item>>)
+    private val warmed = java.util.concurrent.ConcurrentHashMap<String, Warm>()
     private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     fun warm(url: String, q: String) {
         val key = "$url|$q"
-        warmed[key]?.let { (t, _) -> if (System.currentTimeMillis() - t < 4 * 60_000L) return }
+        warmed[key]?.let { if (System.currentTimeMillis() - it.t < 4 * 60_000L && !failed(it.raw)) return }
         if (warmed.size > 30) warmed.clear()
-        warmed[key] = System.currentTimeMillis() to warmScope.async { resolveAll(url, q) }
+        val raw = warmScope.async { rawItems(url, q) }
+        warmed[key] = Warm(System.currentTimeMillis(), raw, warmScope.async { finishAll(raw.await(), q) })
     }
-    // the cards of a link: the ones read while it was in the box when there are, else read now
-    suspend fun resolveReady(url: String, q: String, onRead: (() -> Unit)? = null): List<Item> {
-        val key = "$url|$q"
-        val d = warmed[key]?.takeIf { System.currentTimeMillis() - it.first < 4 * 60_000L }?.second
-        if (d != null && !(d.isCompleted && d.getCompletionExceptionOrNull() != null)) {
-            try { return d.await().also { warmed.remove(key) } } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException && d.isActive) throw e; warmed.remove(key) }
-        } else warmed.remove(key)
-        return resolveAll(url, q, onRead = onRead)
+    private fun failed(d: kotlinx.coroutines.Deferred<*>) = d.isCompleted && d.getCompletionExceptionOrNull() != null
+    private fun warmOf(url: String, q: String) = warmed["$url|$q"]?.takeIf { System.currentTimeMillis() - it.t < 4 * 60_000L && !failed(it.raw) }
+    private suspend fun finishAll(raw: List<Pair<Info, Src>>, q: String): List<Item> = kotlinx.coroutines.coroutineScope { raw.map { (i, s) -> async { finish(i, s, q) } }.awaitAll() }
+
+    // the first step: the card at once, with the site's own picture (a link) and what the site tells of the size and length
+    suspend fun quickReady(url: String, q: String): List<Item> = withContext(Dispatchers.IO) {
+        val raw = warmOf(url, q)?.let { w -> runCatching { w.raw.await() }.getOrNull() } ?: rawItems(url, q)
+        raw.map { (i, s) ->
+            val pic = i.thumb?.takeIf { !(i.site == "instagram" && i.kind == "video") }?.let(::smallPic)
+            Item(Info(i.site, i.title, i.author, pic, i.dur, i.kind, if (q == "audio" && i.kind != "image" && i.dur > 0) i.dur * (AudioMp3.KBPS * 125L) + 70_000L else i.size), s)
+        }
+    }
+    // the second step: the card's picture kept inside the note, the size of the file and the length of a video
+    suspend fun fullReady(url: String, q: String): List<Item> = withContext(Dispatchers.IO) {
+        warmOf(url, q)?.let { w -> runCatching { w.full.await() }.getOrNull() }?.also { warmed.remove("$url|$q") } ?: finishAll(rawItems(url, q), q)
     }
 
     // what a link gave a moment ago (the card and the download of the same link share it, so a tap on Download starts at once)
@@ -529,16 +539,19 @@ object MediaGrab {
         // the phone could not reach the service (no answer, refused, or a page of the network's own in place of the data): the relay can
         fun blocked(e: Throwable?) = e is java.io.IOException || e is org.json.JSONException || (e is Fail && Regex("answered (403|451|5\\d\\d)").containsMatchIn(e.message.orEmpty()))
         val fx = "https://api.fxtwitter.com/$user/status/$id"
+        val syn = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)
+        // the other two services are asked at the same time as the first, so a slow or failing first one costs no extra wait
+        val vF = java.util.concurrent.CompletableFuture.supplyAsync({ runCatching { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) } }, xPool)
+        val sF = java.util.concurrent.CompletableFuture.supplyAsync({ runCatching { JSONObject(quickGet(syn)) } }, xPool)
         // 1. the open data service (its files go up to the full size of the video, 18+ posts too), straight, then through the relay
         var a = runCatching { xFromFx(JSONObject(quickGet(fx))) }
         if (blocked(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
         a.getOrNull()?.let { return xFiles(it) }
         // 2. a second open service of the same kind (it also reads 18+ posts)
-        val v = runCatching { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) }
+        val v = vF.get()
         v.getOrNull()?.let { return xFiles(it) }
         // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try), straight, then through the relay
-        val syn = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)
-        var sj = runCatching { JSONObject(quickGet(syn)) }
+        var sj = sF.get()
         if (blocked(sj.exceptionOrNull())) sj = runCatching { JSONObject(quickGet(syn, relay = true)) }
         val b = sj.mapCatching { xParse(it) }
         b.getOrNull()?.let { got -> return xFiles(sj.getOrNull()?.let { j -> got.map { xCardDeeper(j, it) } } ?: got) }
@@ -548,6 +561,7 @@ object MediaGrab {
         throw Fail("X is slow with this post")
     }
 
+    private val xPool = java.util.concurrent.Executors.newCachedThreadPool()
     // a lookup that gives up after 12 seconds; with relay it goes through the app's own server (in the US by default)
     private val quick: OkHttpClient by lazy { http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build() }
     private fun quickGet(url: String, relay: Boolean = false, region: String = "us-east-1"): String {

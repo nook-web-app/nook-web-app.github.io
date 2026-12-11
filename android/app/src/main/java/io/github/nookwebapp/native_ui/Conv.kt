@@ -331,19 +331,12 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                 // (at most 4 at a time, so a long list is not refused by the sites for asking too much at once)
                                 val gate = kotlinx.coroutines.sync.Semaphore(4)
                                 suspend fun ask(link: String) = MediaGrab.resolveAll(link, if (audio || MediaGrab.site(link) == "youtube") qtext else "").also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
-                                val done = links.map { link -> async { gate.acquire(); try { runCatching { ask(link) } } finally { gate.release() } } }.awaitAll().toMutableList()
-                                // a link that failed is often only a busy site: it is asked again, one at a time, after a pause
-                                for (round in 1..2) {
-                                    val again = done.indices.filter { done[it].isFailure && done[it].exceptionOrNull()?.message?.contains("private") != true }
-                                    if (again.isEmpty()) break
-                                    kotlinx.coroutines.delay(1500L * round)
-                                    for (i in again) done[i] = runCatching { ask(links[i]) }
-                                }
-                                val t0 = Clock.now(); var k = 0; var failed: Throwable? = null; var failN = 0
+                                // a failure that is an answer (a private post, a post with nothing to save) is not asked again; anything else is
+                                fun final(e: Throwable?) = e?.message.orEmpty().let { m -> m.contains("private") || m.contains("nothing to save") }
+                                val t0 = Clock.now(); var k = 0
                                 val cmdText = (if (audio) "/audio " else "/media " + (if (links.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + (if (folder.isNotEmpty()) "/folder/$folder " else "") + links.joinToString(" ")
-                                done.forEachIndexed { li, r ->
-                                    val items = r.getOrNull()
-                                    if (items == null) { failN++; failed = failed ?: r.exceptionOrNull(); return@forEachIndexed }
+                                // the cards of a link go in as soon as it is read, so a slow link does not hold up the others
+                                fun post(li: Int, items: List<MediaGrab.Item>) {
                                     val link = links[li]
                                     val qual = if (audio || MediaGrab.site(link) == "youtube") qtext else ""
                                     items.forEachIndexed { n, it ->
@@ -351,16 +344,38 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                                         if (k > 0 && n == 0) card.put("x", 1)
                                         if (folder.isNotEmpty()) card.put("f", folder)
                                         if (k == 0 && links.size > 1) card.put("l", org.json.JSONArray(links))
-                                        val m = LMsg(uid(), cmdText, t0 + k, emptyList()).also { x -> x.mcard = MediaGrab.cleanCard(card) }
+                                        val m = LMsg(uid(), cmdText, maxOf(t0 + k, Clock.now()), emptyList()).also { x -> x.mcard = MediaGrab.cleanCard(card) }
                                         chat.msgs.add(m); k++
                                     }
+                                    app.persist()
                                 }
-                                if (k > 0) app.persist()
-                                // the links that still failed go back in the box with the same command, so a tap on send tries them again
+                                val done = links.map { link -> async { gate.acquire(); try { runCatching { ask(link) } } finally { gate.release() } } }.awaitAll().toMutableList()
+                                // a link that failed is often only a busy site: it is asked again, one at a time, after a short pause
+                                for (round in 1..2) {
+                                    val again = done.indices.filter { done[it].isFailure && !final(done[it].exceptionOrNull()) }
+                                    if (again.isEmpty()) break
+                                    kotlinx.coroutines.delay(1500L * round)
+                                    for (i in again) done[i] = runCatching { ask(links[i]) }
+                                }
+                                done.forEachIndexed { li, r -> r.getOrNull()?.let { post(li, it) } }
+                                fun slow() = done.indices.filter { done[it].isFailure && !final(done[it].exceptionOrNull()) }
+                                // the services that read X (and other sites) fail on some posts for a while and then read them again: the
+                                // links that are still failing are asked again for about three minutes, in the background, and come in when they work
+                                val waited = slow().size
+                                if (waited > 0) {
+                                    app.say(if (waited > 1) "Still trying $waited links, they'll show up here" else "Still trying, it'll show up here")
+                                    for (wait in listOf(10, 20, 30, 45, 60)) {
+                                        kotlinx.coroutines.delay(wait * 1000L)
+                                        for (i in slow()) { done[i] = runCatching { ask(links[i]) }; done[i].getOrNull()?.let { post(i, it) } }
+                                        if (slow().isEmpty()) break
+                                    }
+                                }
                                 val left = links.filterIndexed { i, _ -> done[i].isFailure }
-                                if (k == 0) setText(typed) else if (left.isNotEmpty()) setText(cmdText.substringBefore("http").trimEnd() + " " + left.joinToString(" "))
-                                // a short note: when some cards came, only how many links failed (they are back in the box); else why the one link failed
-                                failed?.let { e -> app.say(if (k > 0) (if (failN > 1) "$failN didn't work, tap send to retry" else "1 didn't work, tap send to retry") else if (e is MediaGrab.Fail) e.message ?: "Couldn't get it" else "Couldn't get it, try again") }
+                                if (left.isEmpty()) { if (waited > 0) app.say(if (waited > 1) "Got the rest" else "Got it"); return@launch }
+                                // the links that still failed go back in the box with the same command (when it is empty), so a tap on send tries them again
+                                if (chat.draft.isBlank()) setText(if (k == 0) typed else cmdText.substringBefore("http").trimEnd() + " " + left.joinToString(" "))
+                                val e = done.firstNotNullOfOrNull { it.exceptionOrNull() }
+                                app.say(if (k > 0 || left.size > 1) (if (left.size > 1) "${left.size} didn't work, tap send to retry" else "1 didn't work, tap send to retry") else if (e is MediaGrab.Fail) e.message ?: "Couldn't get it" else "Couldn't get it, try again")
                             }
                         }
                     }

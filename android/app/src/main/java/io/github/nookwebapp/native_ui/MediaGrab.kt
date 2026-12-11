@@ -406,6 +406,20 @@ object MediaGrab {
         return out
     }
 
+    // a link preview's picture is a copy X made of the linked page's own picture: that page's picture is taken instead when it is
+    // bigger (the original, at its full size)
+    private fun xCardDeeper(j: JSONObject, it: Pair<Info, Src>): Pair<Info, Src> {
+        if (!it.second.url.contains("/card_img/")) return it
+        val link = j.optJSONObject("entities")?.optJSONArray("urls")?.optJSONObject(0)?.optString("expanded_url").orEmpty()
+        if (!link.startsWith("https://") && !link.startsWith("http://")) return it
+        val html = runCatching { quickGet(link) }.getOrNull() ?: return it
+        val raw = (metaOf(html, "og:image:secure_url") ?: metaOf(html, "og:image") ?: metaOf(html, "twitter:image"))?.let(::unent) ?: return it
+        val og = runCatching { java.net.URL(java.net.URL(link), raw).toString() }.getOrNull()?.takeIf { u -> u.startsWith("https://") } ?: return it
+        if (sizeOf(og) <= sizeOf(it.second.url)) return it
+        val ext = Regex("\\.(png|webp|gif|jpe?g)(?:[?#]|$)", RegexOption.IGNORE_CASE).find(og)?.groupValues?.get(1)?.lowercase()?.replace("jpeg", "jpg") ?: "jpg"
+        return it.first to Src(og, if (ext == "jpg") "image/jpeg" else "image/$ext", ext)
+    }
+
     // the largest picture of a post's link preview (binding_values of its card), in its full size where X has it
     internal fun xCardPic(j: JSONObject): String? {
         val b = j.optJSONObject("card")?.optJSONObject("binding_values") ?: return null
@@ -455,12 +469,14 @@ object MediaGrab {
         v.getOrNull()?.let { return xFiles(it) }
         // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try), straight, then through the relay
         val syn = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)
-        var b = runCatching { xParse(JSONObject(quickGet(syn))) }
-        if (b.isFailure && b.exceptionOrNull()?.message?.contains("X does not show") != true) b = runCatching { xParse(JSONObject(quickGet(syn, relay = true))) }
-        b.getOrNull()?.let { return xFiles(it) }
+        var sj = runCatching { JSONObject(quickGet(syn)) }
+        if (sj.isFailure) sj = runCatching { JSONObject(quickGet(syn, relay = true)) }
+        val b = sj.mapCatching { xParse(it) }
+        b.getOrNull()?.let { got -> return xFiles(sj.getOrNull()?.let { j -> got.map { xCardDeeper(j, it) } } ?: got) }
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
-        val tomb = b.exceptionOrNull()?.message?.contains("X does not show") == true
-        throw Fail(if (tomb) "Couldn't open that post" else "X is busy, try again soon")
+        // the services that read 18+ posts fail on some of them for a while (X hides the post from them now and then): the app
+        // keeps asking for a few minutes (see "X is slow" in the chat), so this answer is only for the moment
+        throw Fail("X is slow with this post")
     }
 
     // a lookup that gives up after 12 seconds; with relay it goes through the app's own server (in the US by default)

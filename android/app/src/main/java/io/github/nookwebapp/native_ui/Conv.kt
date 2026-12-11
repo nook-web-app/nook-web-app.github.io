@@ -85,7 +85,9 @@ private fun ConvScreenBody(id: String) {
     LaunchedEffect(chat.id) { if (zOn()) runCatching { CallWarm.prefetch() } }
     var open by remember { mutableStateOf<String?>(null) }
     var shownFrom by remember(chat.id) { mutableIntStateOf(maxOf(0, chat.msgs.size - 80)) }
-    val list = rememberLazyListState()
+    // the list starts at the newest message (the far end, the list stops at its last item): the first frame draws the bottom of the
+    // chat, not its top and then a jump
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = Int.MAX_VALUE / 2)
     // a tap on the quote of a reply takes you to the message it answers: it scrolls there with an animation (a far one is first brought near),
     // and the message flashes
     var flashId by remember(chat.id) { mutableStateOf<String?>(null) }

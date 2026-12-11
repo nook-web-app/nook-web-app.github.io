@@ -719,7 +719,9 @@ suspend fun Online.syncRows(l: LiveDm, rows0: List<JSONObject>, prune: Boolean, 
     val have = l.rows.filter { it.id != null }.associateBy { it.id }
     val fresh = rows.filter { it.id !in have }
     val changed = rows.filter { r -> have[r.id]?.let { it.sig() != r.sig() } == true }
-    signBatch(fresh.flatMap { m -> (0 until m.media.length()).mapNotNull { m.media.optJSONObject(it) } })
+    // the short links of the photos are asked for together; the saved messages shown when a chat opens do not wait for that answer
+    val media = fresh.flatMap { m -> (0 until m.media.length()).mapNotNull { m.media.optJSONObject(it) } }
+    if (initial) app.scope.launch { runCatching { signBatch(media) } } else signBatch(media)
     openRows(fresh + changed, l.id)
     changed.forEach { r -> val old = have[r.id] ?: return@forEach; val at = l.rows.indexOf(old); if (at >= 0) l.rows[at] = r }
     fresh.forEach { m ->

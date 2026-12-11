@@ -171,7 +171,9 @@ fun DmScreen(id: String) {
     LaunchedEffect(id) { acct = on.acctsFor(listOf(id))[id]; on.loadSocial(); acct = on.acctCache[id] }
     val name = on.nickOf(id).ifEmpty { acct?.optString("name") ?: "user" }
     var open by remember { mutableStateOf<DmMsg?>(null) }
-    val list = rememberLazyListState()
+    // the list starts at the newest message (the far end, the list stops at its last item): the first frame draws the bottom of the
+    // chat, not its top and then a jump. The messages come a moment after the chat opens, so the list starts again at the bottom then
+    val list = remember(id, l.rows.isEmpty()) { androidx.compose.foundation.lazy.LazyListState(if (l.rows.isEmpty()) 0 else Int.MAX_VALUE / 2) }
     // the chat stays at its newest message while new ones come in
     // a new message (or the typing dots) takes the view to the bottom; deleting a message leaves the view where it is
     // somebody else's new message or typing never pulls the view down while it is scrolled up; what I send always does

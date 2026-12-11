@@ -72,7 +72,8 @@ object MediaGrab {
     fun commandLinks(text: String): List<String>? {
         val rest = CMD.find(text.trim())?.groupValues?.get(2) ?: AUD.find(text.trim())?.groupValues?.get(1) ?: return null
         // only the links are kept: the words a share button adds ("This post is shared via TikTok Lite...") and the advert link of TikTok Lite are left out
-        return rest.trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }
+        // links pasted with no space between them (…s=19https://x.com/…) are split apart first
+        return rest.replace(Regex("(?<=\\S)(?=https?://)", RegexOption.IGNORE_CASE), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }
             .map { cleanLink(it) }
             .filter { it.startsWith("http", true) || (it.contains('.') && it.contains('/')) }
             // a link typed without "https://" (x.com/..., vm.tiktok.com/...) is read as one
@@ -432,7 +433,9 @@ object MediaGrab {
         val fx = "https://api.fxtwitter.com/$user/status/$id"
         // 1. the open data service (its files go up to the full size of the video, 18+ posts too), straight, then through the relay
         var a = runCatching { xFromFx(JSONObject(quickGet(fx))) }
+        // X hides 18+ posts from some countries (the service then answers "not found"), Europe too: the relay asks from the US
         if (a.isFailure && !real(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
+        if (a.isFailure && !real(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true, region = "us-west-1"))) }
         a.getOrNull()?.let { return xFiles(it) }
         // 2. a second open service of the same kind (it also reads 18+ posts)
         val v = runCatching { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) }
@@ -447,14 +450,14 @@ object MediaGrab {
         throw Fail(if (tomb) "Couldn't open that post" else "X is busy, try again soon")
     }
 
-    // a lookup that gives up after 12 seconds; with relay it goes through the app's own server in Frankfurt
+    // a lookup that gives up after 12 seconds; with relay it goes through the app's own server (in the US by default)
     private val quick: OkHttpClient by lazy { http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build() }
-    private fun quickGet(url: String, relay: Boolean = false): String {
+    private fun quickGet(url: String, relay: Boolean = false, region: String = "us-east-1"): String {
         val b = Request.Builder().header("User-Agent", DESKTOP)
         if (relay) {
             val tok = kotlinx.coroutines.runBlocking { Sb.token() } ?: throw Fail("Sign in again")
-            b.url("$SB_URL/functions/v1/relay?forceFunctionRegion=eu-central-1&u=" + java.net.URLEncoder.encode(url, "UTF-8"))
-                .header("apikey", SB_KEY).header("Authorization", "Bearer $tok").header("x-region", "eu-central-1")
+            b.url("$SB_URL/functions/v1/relay?forceFunctionRegion=$region&u=" + java.net.URLEncoder.encode(url, "UTF-8"))
+                .header("apikey", SB_KEY).header("Authorization", "Bearer $tok").header("x-region", region)
         } else b.url(url)
         quick.newCall(b.build()).execute().use { r ->
             if (!r.isSuccessful) throw Fail("The site answered " + r.code)

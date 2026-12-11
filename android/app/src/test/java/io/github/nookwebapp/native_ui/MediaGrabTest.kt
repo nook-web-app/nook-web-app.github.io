@@ -27,6 +27,8 @@ class MediaGrabTest {
         assertEquals("a", MediaGrab.command("/media a b"))
         // words that are not links are left out
         assertEquals(emptyList<String>(), MediaGrab.commandLinks("/media a b"))
+        // links pasted with no space between them
+        assertEquals(listOf("https://x.com/a/status/1?s=19", "https://x.com/b/status/2"), MediaGrab.commandLinks("/media https://x.com/a/status/1?s=19https://x.com/b/status/2"))
     }
 
     @Test fun qualities() {

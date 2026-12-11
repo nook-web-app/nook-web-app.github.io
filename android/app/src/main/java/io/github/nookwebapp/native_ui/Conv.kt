@@ -459,19 +459,12 @@ private fun LikeHeart(liked: Boolean, left: Boolean) {
 @Composable
 private fun SwipeBubble(left: Boolean, canReply: Boolean, onReply: () -> Unit, onTime: () -> Unit, content: @Composable () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val limit = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     val reply by rememberUpdatedState(onReply)
     val time by rememberUpdatedState(onTime)
-    Box(Modifier.fillMaxWidth().pointerInput(left, canReply) {
-        var dx = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { dx = 0f },
-            onDragEnd = {
-                val tick = androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
-                if (left && canReply && dx > limit) { haptic.performHapticFeedback(tick); reply() }
-                else if (left && dx < -limit) { haptic.performHapticFeedback(tick); time() }
-                else if (!left && dx > limit) { haptic.performHapticFeedback(tick); time() }
-            },
-        ) { _, amount -> dx += amount }
+    Box(Modifier.fillMaxWidth().hSwipe(left to canReply, 56.dp) { dx ->
+        val tick = androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+        if (left && canReply && dx > 0) { haptic.performHapticFeedback(tick); reply() }
+        else if (left && dx < 0) { haptic.performHapticFeedback(tick); time() }
+        else if (!left && dx > 0) { haptic.performHapticFeedback(tick); time() }
     }) { content() }
 }

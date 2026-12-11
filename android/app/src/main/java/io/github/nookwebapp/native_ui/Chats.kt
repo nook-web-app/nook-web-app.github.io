@@ -548,12 +548,8 @@ private fun DmMedia(md: JSONObject, other: String, m: DmMsg, i: Int, modifier: M
 fun SwipeReply(on: Boolean, onSwipe: () -> Unit, content: @Composable () -> Unit) {
     if (!on) { content(); return }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val limit = with(androidx.compose.ui.platform.LocalDensity.current) { 50.dp.toPx() }
     val swipe by rememberUpdatedState(onSwipe)
-    Box(Modifier.fillMaxWidth().pointerInput(Unit) {
-        var dx = 0f
-        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx > limit) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); swipe() } }) { _, amount -> dx += amount }
-    }) { content() }
+    Box(Modifier.fillMaxWidth().hSwipe(Unit, 50.dp) { dx -> if (dx > 0) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); swipe() } }) { content() }
 }
 
 // when the keyboard comes up the chat stays on its newest message (the page gets shorter from the bottom), like the web app

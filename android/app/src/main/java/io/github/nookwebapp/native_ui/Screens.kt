@@ -1,5 +1,7 @@
 package io.github.nookwebapp.native_ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -444,10 +446,26 @@ fun SwipeRow(del: suspend () -> Boolean, gone: () -> Unit, content: @Composable 
     ) {
     Box(Modifier.fillMaxWidth().background(c.danger).onSizeChanged { w = it.width.toFloat() }) {
         Box(Modifier.matchParentSize().padding(end = 22.dp), contentAlignment = Alignment.CenterEnd) { NIcon("trash", 22.dp, Color.White) }
+        // the row only follows a finger that moves clearly sideways; a scroll (even a fast one that drifts) leaves it alone
         Box(Modifier.offset { IntOffset(dx.roundToInt(), 0) }.background(c.bg).pointerInput(Unit) {
-            detectHorizontalDragGestures(onDragEnd = {
-                if (dx < -minOf(120.dp.toPx(), w * 0.35f)) { dx = -w; scope.launch { if (del()) out = true else dx = 0f } } else dx = 0f
-            }, onDragCancel = { dx = 0f }) { _, d -> dx = minOf(0f, dx + d) }
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val slop = viewConfiguration.touchSlop
+                var side = false
+                while (true) {
+                    val e = awaitPointerEvent()
+                    val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    val tx = ch.position.x - down.position.x; val ty = ch.position.y - down.position.y
+                    if (!side) {
+                        if (kotlin.math.abs(ty) > slop && kotlin.math.abs(ty) * 2f > kotlin.math.abs(tx)) break
+                        if (kotlin.math.abs(tx) > slop && kotlin.math.abs(tx) > kotlin.math.abs(ty) * 2f) side = true else continue
+                    }
+                    ch.consume()
+                    dx = minOf(0f, dx + (ch.position.x - ch.previousPosition.x))
+                }
+                if (side) { if (dx < -minOf(120.dp.toPx(), w * 0.35f)) { dx = -w; scope.launch { if (del()) out = true else dx = 0f } } else dx = 0f }
+            }
         }) { content() }
     }
     }

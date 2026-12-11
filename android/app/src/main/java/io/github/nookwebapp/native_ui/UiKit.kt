@@ -119,6 +119,26 @@ fun Modifier.holdAll(key: Any?, onLong: () -> Unit): Modifier = this.pointerInpu
 }
 
 // a hold is answered once: the parts that also listen for one (the text, a photo) do not open the menu a second time
+// a sideways swipe on a message: it counts only when the finger went far enough sideways and stayed level (a fast scroll that drifts
+// sideways is not a swipe), with one finger; the touch is only watched, never taken, so the list still scrolls under it
+fun Modifier.hSwipe(key: Any?, limit: androidx.compose.ui.unit.Dp, onSwipe: (dx: Float) -> Unit): Modifier = this.pointerInput(key) {
+    val need = limit.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var maxDy = 0f; var last = down.position; var multi = false
+        while (true) {
+            val e = awaitPointerEvent()
+            if (e.changes.size > 1) multi = true
+            val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+            last = ch.position
+            maxDy = maxOf(maxDy, kotlin.math.abs(ch.position.y - down.position.y))
+            if (!ch.pressed) break
+        }
+        val dx = last.x - down.position.x
+        if (!multi && kotlin.math.abs(dx) > need && maxDy < kotlin.math.abs(dx) * 0.4f && maxDy < need) onSwipe(dx)
+    }
+}
+
 object HoldGate {
     private var at = 0L
     fun pass(): Boolean { val n = android.os.SystemClock.uptimeMillis(); if (n - at < 700) return false; at = n; return true }

@@ -400,8 +400,21 @@ object MediaGrab {
             val ms = it.optJSONObject("video_info")?.optLong("duration_millis") ?: 0L
             out.add(Info("x", title, "@$handle", pic, (ms / 1000).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
         }
+        // a post with no photo or video of its own but a link with a preview: the big picture of that preview is saved
+        if (out.isEmpty()) xCardPic(j)?.let { u -> out.add(Info("x", title, "@$handle", u, 0, "image") to Src(u, "image/jpeg", "jpg")) }
         if (out.isEmpty()) throw Fail("That post has nothing to save")
         return out
+    }
+
+    // the largest picture of a post's link preview (binding_values of its card), in its full size where X has it
+    internal fun xCardPic(j: JSONObject): String? {
+        val b = j.optJSONObject("card")?.optJSONObject("binding_values") ?: return null
+        for (k in listOf("photo_image_full_size_original", "thumbnail_image_original", "player_image_original", "summary_photo_image_original",
+                "photo_image_full_size_large", "thumbnail_image_large", "player_image_large", "photo_image_full_size", "thumbnail_image")) {
+            val u = b.optJSONObject(k)?.optJSONObject("image_value")?.optString("url").orEmpty()
+            if (u.startsWith("https://")) return u
+        }
+        return null
     }
 
     // the file of an X video for the size asked for: the tallest one that fits, with the most data in it (X names the size in the address)

@@ -27,6 +27,9 @@ class MediaGrabTest {
         assertEquals("a", MediaGrab.command("/media a b"))
         // words that are not links are left out
         assertEquals(emptyList<String>(), MediaGrab.commandLinks("/media a b"))
+        // a post whose only picture is the preview of its link
+        val card = JSONObject("""{"__typename":"Tweet","user":{"screen_name":"v","name":"V"},"card":{"binding_values":{"thumbnail_image":{"image_value":{"url":"https://pbs.twimg.com/card_img/1/a?name=280x150"}},"thumbnail_image_original":{"image_value":{"url":"https://pbs.twimg.com/card_img/1/a?name=orig"}}}}}""")
+        assertEquals("https://pbs.twimg.com/card_img/1/a?name=orig", MediaGrab.xParse(card).single().second.url)
         // links pasted with no space between them
         assertEquals(listOf("https://x.com/a/status/1?s=19", "https://x.com/b/status/2"), MediaGrab.commandLinks("/media https://x.com/a/status/1?s=19https://x.com/b/status/2"))
     }

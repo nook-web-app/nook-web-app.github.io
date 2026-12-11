@@ -803,7 +803,7 @@ object MediaGrab {
     private fun rdGet(url: String): String {
         val rq = Request.Builder().url(url).header("User-Agent", RD_UA).header("Accept", "application/json").build()
         quick.newCall(rq).execute().use { r ->
-            if (r.code == 403 || r.code == 429) throw Fail("Reddit didn't let us read that post, try again soon")
+            if (r.code == 403 || r.code == 429) throw Fail("Reddit blocked it (answered " + r.code + ")")
             if (r.code == 404) throw Fail("That post is gone or private")
             if (!r.isSuccessful) throw Fail("Reddit answered " + r.code)
             return r.body?.string() ?: ""
@@ -822,10 +822,10 @@ object MediaGrab {
         throw Fail("That Reddit link leads nowhere")
     }
     private fun rdResolve(url: String): List<Pair<Info, Src>> {
-        val id = rdId(url)
+        val id = try { rdId(url) } catch (e: Fail) { throw e } catch (e: Exception) { throw Fail("Couldn't open that Reddit link (" + e.javaClass.simpleName + ")") }
         val arr = runCatching { org.json.JSONArray(rdGet("https://www.reddit.com/comments/$id.json?raw_json=1")) }.getOrElse { e ->
             if (e is Fail) throw e
-            throw Fail("Couldn't read that Reddit post")
+            throw Fail("Couldn't read that Reddit post (" + e.javaClass.simpleName + ")")
         }
         val p0 = arr.optJSONObject(0)?.optJSONObject("data")?.optJSONArray("children")?.optJSONObject(0)?.optJSONObject("data") ?: throw Fail("Couldn't read that Reddit post")
         return rdParse(p0)

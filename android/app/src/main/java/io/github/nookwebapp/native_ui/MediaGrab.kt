@@ -427,19 +427,54 @@ object MediaGrab {
     private fun xResolve(user: String, id: String): List<Pair<Info, Src>> {
         // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
         fun real(e: Throwable?) = e is Fail && e.message?.contains("nothing to save") == true
-        // 1. the open data service (its files go up to the full size of the video, 18+ posts too); a busy answer is asked again once
-        var a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) }
-        if (a.isFailure && !real(a.exceptionOrNull())) { Thread.sleep(900); a = runCatching { xFromFx(JSONObject(get("https://api.fxtwitter.com/$user/status/$id"))) } }
-        a.getOrNull()?.let { return it }
+        // each try waits at most 12 seconds (a blocked service used to hang for minutes); a service the phone's network cannot
+        // reach is asked again through the app's own server (the relay function)
+        val fx = "https://api.fxtwitter.com/$user/status/$id"
+        // 1. the open data service (its files go up to the full size of the video, 18+ posts too), straight, then through the relay
+        var a = runCatching { xFromFx(JSONObject(quickGet(fx))) }
+        if (a.isFailure && !real(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
+        a.getOrNull()?.let { return xFiles(it) }
         // 2. a second open service of the same kind (it also reads 18+ posts)
-        val v = runCatching { xFromVx(JSONObject(get("https://api.vxtwitter.com/$user/status/$id"))) }
-        v.getOrNull()?.let { return it }
-        // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try)
-        val b = runCatching { xParse(JSONObject(get("https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)))) }
-        b.getOrNull()?.let { return it }
+        val v = runCatching { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) }
+        v.getOrNull()?.let { return xFiles(it) }
+        // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try), straight, then through the relay
+        val syn = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)
+        var b = runCatching { xParse(JSONObject(quickGet(syn))) }
+        if (b.isFailure && b.exceptionOrNull()?.message?.contains("X does not show") != true) b = runCatching { xParse(JSONObject(quickGet(syn, relay = true))) }
+        b.getOrNull()?.let { return xFiles(it) }
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
         val tomb = b.exceptionOrNull()?.message?.contains("X does not show") == true
         throw Fail(if (tomb) "Couldn't open that post" else "X is busy, try again soon")
+    }
+
+    // a lookup that gives up after 12 seconds; with relay it goes through the app's own server in Frankfurt
+    private val quick: OkHttpClient by lazy { http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build() }
+    private fun quickGet(url: String, relay: Boolean = false): String {
+        val b = Request.Builder().header("User-Agent", DESKTOP)
+        if (relay) {
+            val tok = kotlinx.coroutines.runBlocking { Sb.token() } ?: throw Fail("Sign in again")
+            b.url("$SB_URL/functions/v1/relay?forceFunctionRegion=eu-central-1&u=" + java.net.URLEncoder.encode(url, "UTF-8"))
+                .header("apikey", SB_KEY).header("Authorization", "Bearer $tok").header("x-region", "eu-central-1")
+        } else b.url(url)
+        quick.newCall(b.build()).execute().use { r ->
+            if (!r.isSuccessful) throw Fail("The site answered " + r.code)
+            return r.body?.string() ?: ""
+        }
+    }
+    // X's file servers: tried once (a quarter of a megabyte within 5 seconds); when the phone's network blocks them the files go
+    // through the relay, for half an hour before the next try
+    @Volatile private var xDirect: Pair<Long, Boolean>? = null
+    private fun xFiles(list: List<Pair<Info, Src>>): List<Pair<Info, Src>> {
+        val first = list.firstOrNull()?.second?.url ?: return list
+        val ok = xDirect?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000L }?.second ?: runCatching {
+            val rq = Request.Builder().url(first).header("User-Agent", DESKTOP).header("Range", "bytes=0-262143").build()
+            http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build().newCall(rq).execute().use { r -> r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0 }
+        }.getOrDefault(false).also { xDirect = System.currentTimeMillis() to it }
+        if (ok) return list
+        val tok = kotlinx.coroutines.runBlocking { Sb.token() } ?: return list
+        val hd = mapOf("apikey" to SB_KEY, "Authorization" to "Bearer $tok", "x-region" to "eu-central-1")
+        fun via(u: String) = "$SB_URL/functions/v1/relay?forceFunctionRegion=eu-central-1&u=" + java.net.URLEncoder.encode(u, "UTF-8")
+        return list.map { (i, src) -> i to Src(via(src.url), src.mime, src.ext, hd, size = src.size) }
     }
 
     // the answer of the second open service: media_extended[] { type (image, video, gif), url, thumbnail_url, duration_millis }

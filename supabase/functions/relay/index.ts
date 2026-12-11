@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-// Passes the files of a TikTok post (videos, pictures, sound) through to the app, for phones in countries where TikTok's own
-// servers are blocked. Only signed-in people may use it, and only TikTok's file servers can be reached through it.
+// Passes the files of a TikTok post (videos, pictures, sound), and the data and files of an X post, through to the app, for
+// phones in countries where those servers are blocked. Only signed-in people may use it, and only TikTok's file servers can be reached through it.
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const cors = {
@@ -15,12 +15,14 @@ function fail(msg: string, status: number): Response {
 
 // the file servers of TikTok (and tikwm, which hands out their addresses); nothing else is fetched
 const HOSTS = [".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com", ".tiktokv.com", ".tiktokv.us", ".tiktokv.eu", ".ibyteimg.com", ".byteoversea.com", ".muscdn.com"];
+// X: the open data services that read a post, X's own embed data, and X's file servers (for phones whose network blocks them)
+const X_HOSTS = ["api.fxtwitter.com", "api.vxtwitter.com", "cdn.syndication.twimg.com", "video.twimg.com", "pbs.twimg.com"];
 function allowed(u: string): URL | null {
   try {
     const x = new URL(u);
     const h = x.hostname.toLowerCase();
     if (x.protocol !== "https:" || (x.port && x.port !== "443")) return null;
-    if (h === "tikwm.com" || h === "www.tikwm.com" || HOSTS.some((s) => h.endsWith(s))) return x;
+    if (h === "tikwm.com" || h === "www.tikwm.com" || HOSTS.some((s) => h.endsWith(s)) || X_HOSTS.includes(h)) return x;
     return null;
   } catch { return null; }
 }

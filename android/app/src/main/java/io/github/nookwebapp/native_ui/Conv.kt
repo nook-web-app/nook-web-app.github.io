@@ -266,6 +266,16 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
     val text = tv.text
     fun setText(t: String) { tv = TextFieldValue(t, TextRange(t.length)); chat.draft = t; app.persist(); if (t.isEmpty()) ZTyping.at = 0 }
     val focus = remember { FocusRequester() }
+    // a /media or /audio command in the box: its links start being read a moment after they are pasted, so send is quick
+    LaunchedEffect(tv.text) {
+        if (isZ) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        val cmd = MediaGrab.normalize(tv.text)
+        val links = MediaGrab.commandLinks(cmd) ?: return@LaunchedEffect
+        val audio = MediaGrab.isAudio(cmd)
+        val q = if (audio) "audio" else MediaGrab.quality(cmd)
+        links.take(12).forEach { l -> MediaGrab.site(l)?.let { site -> MediaGrab.warm(l, if (audio || site == "youtube") q else "") } }
+    }
     val pend = remember { mutableStateListOf<String>() }
     val picker = rememberPicker(4 - pend.size) { got -> pend.addAll(got.take(4 - pend.size)) }
     // in his chat the typing is noted, so he can see it (he waits for the owner or texts anyway)

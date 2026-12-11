@@ -171,6 +171,25 @@ object MediaGrab {
         if (light) return@withContext raw.map { (i, s) -> Item(i, s) }
         kotlinx.coroutines.coroutineScope { raw.map { (i, s) -> async { finish(i, s, q) } }.awaitAll() }
     }
+    // a link pasted in the box is read at once, before send is tapped: send then finds its cards ready (or on the way)
+    private val warmed = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, kotlinx.coroutines.Deferred<List<Item>>>>()
+    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    fun warm(url: String, q: String) {
+        val key = "$url|$q"
+        warmed[key]?.let { (t, _) -> if (System.currentTimeMillis() - t < 4 * 60_000L) return }
+        if (warmed.size > 30) warmed.clear()
+        warmed[key] = System.currentTimeMillis() to warmScope.async { resolveAll(url, q) }
+    }
+    // the cards of a link: the ones read while it was in the box when there are, else read now
+    suspend fun resolveReady(url: String, q: String, onRead: (() -> Unit)? = null): List<Item> {
+        val key = "$url|$q"
+        val d = warmed[key]?.takeIf { System.currentTimeMillis() - it.first < 4 * 60_000L }?.second
+        if (d != null && !(d.isCompleted && d.getCompletionExceptionOrNull() != null)) {
+            try { return d.await().also { warmed.remove(key) } } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException && d.isActive) throw e; warmed.remove(key) }
+        } else warmed.remove(key)
+        return resolveAll(url, q, onRead = onRead)
+    }
+
     // what a link gave a moment ago (the card and the download of the same link share it, so a tap on Download starts at once)
     private val resolved = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Pair<Info, Src>>>>()
     private fun rawItems(url: String, q: String): List<Pair<Info, Src>> {

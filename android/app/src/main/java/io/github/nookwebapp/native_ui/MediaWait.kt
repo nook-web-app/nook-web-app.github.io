@@ -87,7 +87,7 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
     w.job = app.scope.launch {
         val link = w.link
         suspend fun ask(): Result<List<MediaGrab.Item>> = runCatching {
-            MediaGrab.resolveAll(link, b.qualFor(link), onRead = { app.scope.launch { if (!w.failed) w.state = "Making the preview" } })
+            MediaGrab.resolveReady(link, b.qualFor(link), onRead = { app.scope.launch { if (!w.failed) w.state = "Making the preview" } })
                 .also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
         }
         suspend fun once(): Result<List<MediaGrab.Item>> = if (gate != null) { gate.acquire(); try { ask() } finally { gate.release() } } else ask()

@@ -31,7 +31,9 @@ class MediaGrabTest {
         val card = JSONObject("""{"__typename":"Tweet","user":{"screen_name":"v","name":"V"},"card":{"binding_values":{"thumbnail_image":{"image_value":{"url":"https://pbs.twimg.com/card_img/1/a?name=280x150"}},"thumbnail_image_original":{"image_value":{"url":"https://pbs.twimg.com/card_img/1/a?name=orig"}}}}}""")
         assertEquals("https://pbs.twimg.com/card_img/1/a?name=orig", MediaGrab.xParse(card).single().second.url)
         // links pasted with no space between them
-        assertEquals(listOf("https://x.com/a/status/1?s=19", "https://x.com/b/status/2"), MediaGrab.commandLinks("/media https://x.com/a/status/1?s=19https://x.com/b/status/2"))
+        assertEquals(listOf("https://x.com/a/status/1?s=19", "https://x.com/b/status/2"), MediaGrab.commandLinks(MediaGrab.normalize("/media https://x.com/a/status/1?s=19https://x.com/b/status/2")))
+        // a link inside another one's address stays a part of it
+        assertEquals(listOf("https://a.com/go?u=https://b.com/x"), MediaGrab.commandLinks(MediaGrab.normalize("/media https://a.com/go?u=https://b.com/x")))
     }
 
     @Test fun qualities() {

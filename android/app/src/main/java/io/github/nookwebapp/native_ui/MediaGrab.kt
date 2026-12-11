@@ -72,8 +72,7 @@ object MediaGrab {
     fun commandLinks(text: String): List<String>? {
         val rest = CMD.find(text.trim())?.groupValues?.get(2) ?: AUD.find(text.trim())?.groupValues?.get(1) ?: return null
         // only the links are kept: the words a share button adds ("This post is shared via TikTok Lite...") and the advert link of TikTok Lite are left out
-        // links pasted with no space between them (…s=19https://x.com/…) are split apart first
-        return rest.replace(Regex("(?<=\\S)(?=https?://)", RegexOption.IGNORE_CASE), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }
+        return rest.trim().split(Regex("\\s+")).filter { it.isNotEmpty() && !FOLDER.matches(it) }
             .map { cleanLink(it) }
             .filter { it.startsWith("http", true) || (it.contains('.') && it.contains('/')) }
             // a link typed without "https://" (x.com/..., vm.tiktok.com/...) is read as one
@@ -191,17 +190,55 @@ object MediaGrab {
 
     // the size of the file (or of both pieces) and the picture of the card: the first frame of a video (a picture is shrunk), so no
     // link is left without a preview, even when the site gives none or its picture cannot be loaded later
-    private suspend fun finish(info: Info, src: Src, q: String = ""): Item = kotlinx.coroutines.coroutineScope {
-        val size = async { runCatching { sizeFor(info, src) }.getOrDefault(0L) }
+    private suspend fun finish(info: Info, src: Src, q: String = ""): Item {
+        // the work runs apart from the card: a site that never answers costs the card its picture or size, never the card itself
+        val side = kotlinx.coroutines.CoroutineScope(Dispatchers.IO)
+        val size = side.async { runCatching { sizeFor(info, src) }.getOrDefault(0L) }
         val own = info.thumb?.takeIf { info.site == "youtube" }
         // the picture a mirror gives for an Instagram video has a play button drawn in it: it is not used
+        val siteThumb = info.thumb?.takeIf { !(info.site == "instagram" && info.kind == "video") }
         val dur = IntArray(1)
-        val thumb = async { own ?: preview(src, info.kind, dur) ?: info.thumb?.takeIf { !(info.site == "instagram" && info.kind == "video") } }
-        val pic = thumb.await()
+        // the site's own small picture is a few kilobytes; a frame of the video means reading into the video, which takes seconds: it is
+        // only read when there is no picture, or when the length of a video is not known (reading the frame tells it)
+        val needFrame = info.kind == "video" && info.dur <= 0
+        val thumb = side.async {
+            own ?: (if (needFrame) null else siteThumb?.let { picData(smallPic(it)) }) ?: preview(src, info.kind, dur, siteThumb)
+                ?: siteThumb?.let { picData(smallPic(it)) } ?: siteThumb
+        }
+        val pic = kotlinx.coroutines.withTimeoutOrNull(15_000) { thumb.await() } ?: siteThumb
         val secs = if (info.dur > 0) info.dur else dur[0]
         // /audio: the size shown is the one of the mp3 that will be made (192 kbit a second is 24000 bytes), not the one of the video
-        val shown = if (q == "audio" && info.kind != "image" && secs > 0) secs * 24_000L + 70_000L else size.await()
-        Item(Info(info.site, info.title, info.author, pic, secs, info.kind, shown), src)
+        val shown = if (q == "audio" && info.kind != "image" && secs > 0) secs * 24_000L + 70_000L else kotlinx.coroutines.withTimeoutOrNull(10_000) { size.await() } ?: 0L
+        return Item(Info(info.site, info.title, info.author, pic, secs, info.kind, shown), src)
+    }
+
+    // the small size of a picture where the site has one (X: "small" is 680 pixels wide, plenty for a card)
+    private fun smallPic(u: String): String = if (u.contains("pbs.twimg.com/") && !u.contains("/card_img/"))
+        (if (u.contains("name=")) u.replace(Regex("name=[^&]*"), "name=small") else u + (if (u.contains('?')) "&" else "?") + "name=small") else u
+
+    // a picture from an address (at most 4 MB) as the small picture of a card; null when it cannot be read
+    private fun picData(url: String, headers: Map<String, String> = emptyMap()): String? = runCatching {
+        val rq = Request.Builder().url(url).header("User-Agent", DESKTOP).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+        val data = quick.newCall(rq).execute().use { r -> if (!r.isSuccessful) null else r.body?.source()?.let { s -> s.request(4_000_001); if (s.buffer.size > 4_000_000) null else s.buffer.readByteArray() } }
+        data?.let { decodeSmall(it) }?.let { cardPic(it) }
+    }.getOrNull()
+
+    // a picture decoded at about the size the card needs (a big photo is not decoded whole: that takes memory and time)
+    private fun decodeSmall(data: ByteArray): android.graphics.Bitmap? {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= 400) sample *= 2
+        return android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    // the picture of a card: 400 pixels wide at most, a jpeg kept inside the note (null when it would be too big for it)
+    private fun cardPic(b: android.graphics.Bitmap): String? {
+        val w = minOf(400, b.width); val h = (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1)
+        val sc = if (w == b.width) b else android.graphics.Bitmap.createScaledBitmap(b, w, h, true)
+        val out = java.io.ByteArrayOutputStream()
+        sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
+        return if (out.size() > 60_000) null else "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
     }
 
     // the size of the file (or of both pieces): the one the site gave, else asked for (both pieces together)
@@ -238,12 +275,14 @@ object MediaGrab {
     }
 
     // a small picture (a data address, so it goes with the note) from the file of an item, null when it cannot be read
-    private fun preview(src: Src, kind: String, durOut: IntArray? = null): String? = runCatching {
+    private fun preview(src: Src, kind: String, durOut: IntArray? = null, small: String? = null): String? = runCatching {
         var bm: android.graphics.Bitmap? = null
         if (kind == "image") {
+            // the site's smaller copy of the picture when it has one (the original can be several megabytes)
+            small?.let { picData(smallPic(it)) }?.let { return@runCatching it }
             val b = Request.Builder().url(src.url).header("User-Agent", DESKTOP).apply { src.headers.forEach { (k, v) -> header(k, v) } }.build()
-            val data = http.newCall(b).execute().use { r -> if (!r.isSuccessful) null else r.body?.source()?.let { s -> s.request(12_000_001); if (s.buffer.size > 12_000_000) null else s.buffer.readByteArray() } }
-            bm = data?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+            val data = quick.newCall(b).execute().use { r -> if (!r.isSuccessful) null else r.body?.source()?.let { s -> s.request(12_000_001); if (s.buffer.size > 12_000_000) null else s.buffer.readByteArray() } }
+            bm = data?.let { decodeSmall(it) }
         } else {
             val r = android.media.MediaMetadataRetriever()
             var tmpFile: File? = null
@@ -272,12 +311,7 @@ object MediaGrab {
                 }
             } finally { runCatching { r.release() }; tmpFile?.delete() }
         }
-        val b = bm ?: return@runCatching null
-        val w = minOf(400, b.width); val h = (b.height * (w.toFloat() / b.width)).toInt().coerceAtLeast(1)
-        val sc = if (w == b.width) b else android.graphics.Bitmap.createScaledBitmap(b, w, h, true)
-        val out = java.io.ByteArrayOutputStream()
-        sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
-        if (out.size() > 60_000) null else "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        bm?.let { cardPic(it) }
     }.getOrNull()
 
     // what kind of file an address holds: its type as the server says it
@@ -457,12 +491,12 @@ object MediaGrab {
         fun real(e: Throwable?) = e is Fail && e.message?.contains("nothing to save") == true
         // each try waits at most 12 seconds (a blocked service used to hang for minutes); a service the phone's network cannot
         // reach is asked again through the app's own server (the relay function)
+        // the phone could not reach the service (no answer, refused, or a page of the network's own in place of the data): the relay can
+        fun blocked(e: Throwable?) = e is java.io.IOException || e is org.json.JSONException || (e is Fail && Regex("answered (403|451|5\\d\\d)").containsMatchIn(e.message.orEmpty()))
         val fx = "https://api.fxtwitter.com/$user/status/$id"
         // 1. the open data service (its files go up to the full size of the video, 18+ posts too), straight, then through the relay
         var a = runCatching { xFromFx(JSONObject(quickGet(fx))) }
-        // X hides 18+ posts from some countries (the service then answers "not found"), Europe too: the relay asks from the US
-        if (a.isFailure && !real(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
-        if (a.isFailure && !real(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true, region = "us-west-1"))) }
+        if (blocked(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
         a.getOrNull()?.let { return xFiles(it) }
         // 2. a second open service of the same kind (it also reads 18+ posts)
         val v = runCatching { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) }
@@ -470,7 +504,7 @@ object MediaGrab {
         // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try), straight, then through the relay
         val syn = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)
         var sj = runCatching { JSONObject(quickGet(syn)) }
-        if (sj.isFailure) sj = runCatching { JSONObject(quickGet(syn, relay = true)) }
+        if (blocked(sj.exceptionOrNull())) sj = runCatching { JSONObject(quickGet(syn, relay = true)) }
         val b = sj.mapCatching { xParse(it) }
         b.getOrNull()?.let { got -> return xFiles(sj.getOrNull()?.let { j -> got.map { xCardDeeper(j, it) } } ?: got) }
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
@@ -806,6 +840,8 @@ object MediaGrab {
         val yt = src.contains("googlevideo.com")
         java.io.RandomAccessFile(to, "rw").use { raf ->
             raf.setLength(total)
+            // each piece writes at its own place in the file (a write at a place is safe from several threads at once)
+            val ch = raf.channel
             val pool = java.util.concurrent.Executors.newFixedThreadPool(12)
             try {
                 val jobs = (0 until minOf(12, count)).map {
@@ -819,13 +855,23 @@ object MediaGrab {
                                     // the pieces of YouTube are asked for with the range in the address (that way they are not slowed down)
                                     val u = if (yt) src + (if (src.contains('?')) "&" else "?") + "range=$a-$b" else src
                                     val rq = Request.Builder().url(u).header("User-Agent", DESKTOP).apply { headers.forEach { (k, v) -> header(k, v) }; if (!yt) header("Range", "bytes=$a-$b") }.build()
-                                    http.newCall(rq).execute().use { r ->
-                                        if (!r.isSuccessful) throw Fail("The download was refused (" + r.code + ")")
-                                        val data = r.body?.bytes() ?: throw Fail("Nothing came back")
-                                        if (data.size.toLong() != b - a + 1) throw Fail("A piece came back short")
-                                        synchronized(raf) { raf.seek(a); raf.write(data) }
-                                        onBytes(data.size.toLong())
-                                    }
+                                    var wrote = 0L
+                                    try {
+                                        http.newCall(rq).execute().use { r ->
+                                            if (!r.isSuccessful) throw Fail("The download was refused (" + r.code + ")")
+                                            val body = r.body?.source() ?: throw Fail("Nothing came back")
+                                            val buf = ByteArray(256 shl 10)
+                                            while (true) {
+                                                val n = body.read(buf); if (n < 0) break
+                                                // a site that ignores the range sends the whole file: that is not this piece
+                                                if (wrote + n > b - a + 1) throw Fail("A piece came back long")
+                                                val bb = ByteBuffer.wrap(buf, 0, n); var at = a + wrote
+                                                while (bb.hasRemaining()) at += ch.write(bb, at)
+                                                wrote += n; onBytes(n.toLong())
+                                            }
+                                            if (wrote != b - a + 1) throw Fail("A piece came back short")
+                                        }
+                                    } catch (e: Throwable) { onBytes(-wrote); throw e }
                                     ok = true; break
                                 } catch (e: Throwable) { last = e; if (e is kotlinx.coroutines.CancellationException) break }
                             }

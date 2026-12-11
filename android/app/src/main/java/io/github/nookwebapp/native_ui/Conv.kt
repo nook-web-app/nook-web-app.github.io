@@ -269,7 +269,8 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
     // a /media or /audio command in the box: its links start being read a moment after they are pasted, so send is quick
     LaunchedEffect(tv.text) {
         if (isZ) return@LaunchedEffect
-        kotlinx.coroutines.delay(600)
+        if (tv.text.trimStart().let { it.startsWith("/media", true) || it.startsWith("/audio", true) }) YtExtract.prewarm()
+        kotlinx.coroutines.delay(250)
         val cmd = MediaGrab.normalize(tv.text)
         val links = MediaGrab.commandLinks(cmd) ?: return@LaunchedEffect
         val audio = MediaGrab.isAudio(cmd)

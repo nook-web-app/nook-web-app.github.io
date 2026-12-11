@@ -33,6 +33,14 @@ object YtExtract {
     @Volatile private var ready = false
     private fun init() { if (!ready) synchronized(this) { if (!ready) { NewPipe.init(Dl()); ready = true } } }
 
+    // the first video of a session costs about a second more (the site's player is read once): it is read when /media is typed, ahead of the link
+    @Volatile private var warmed = false
+    fun prewarm() {
+        if (warmed) return
+        warmed = true
+        Thread { runCatching { get("jNQXAC9IVRw", 0) } }.start()
+    }
+
     class Part(val url: String, val size: Long, val webm: Boolean)
     // plain: one file with picture and sound together (up to 720p); video and audio: the best picture and sound as two files
     class Got(val title: String, val author: String, val dur: Int, val thumb: String?, val plain: Part?, val video: Part?, val audio: Part?, val audioAlts: List<Part> = emptyList())

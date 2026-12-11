@@ -26,9 +26,8 @@ class MediaBatch(val id: String, val chat: String, val cmdText: String, val link
     // how many real cards came (the first one carries the command, so the command shown here goes then)
     var posted by mutableIntStateOf(0)
     val waits = mutableStateListOf<MediaWait>()
-    // the first tries of each link, in the order pasted: the cards come in that order (a link still failing after them comes when it works)
+    // the first tries of each link
     val first = arrayOfNulls<Result<List<MediaGrab.Item>>>(links.size)
-    var next = 0
 }
 
 class MediaWait(val id: String, val index: Int, val link: String) {
@@ -88,15 +87,6 @@ private fun postCards(app: AppState, chat: LChat, b: MediaBatch, li: Int, items:
     if (b.waits.isEmpty()) MediaWaits.batches.remove(b)
 }
 
-// the cards of the links whose first tries are over go in, in the order pasted (a link still failing is passed over, it comes later)
-private fun flush(app: AppState, chat: LChat, b: MediaBatch) {
-    while (b.next < b.links.size) {
-        val r = b.first[b.next] ?: break
-        r.getOrNull()?.let { postCards(app, chat, b, b.next, it) }
-        b.next++
-    }
-}
-
 private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gate: kotlinx.coroutines.sync.Semaphore?) {
     w.failed = false
     w.job = app.scope.launch {
@@ -115,8 +105,9 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
             r = once()
         }
         // the first tries are over: in the order pasted, or now when the other links are already in
-        if (gate != null && b.first[w.index] == null) { if (r.isSuccess) w.state = "Ready"; b.first[w.index] = r; flush(app, chat, b) }
-        else r.getOrNull()?.let { postCards(app, chat, b, w.index, it) }
+        // a card comes in as soon as its link is read (a slow link never holds up the others)
+        if (b.first[w.index] == null) b.first[w.index] = r
+        r.getOrNull()?.let { postCards(app, chat, b, w.index, it) }
         if (r.isSuccess) return@launch
         // the services that read X (and other sites) fail on some posts for a while and then read them again: the link is asked
         // again for about three minutes, and its card comes in when it works
@@ -138,8 +129,6 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
 private fun stop(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait) {
     w.job?.cancel()
     b.waits.remove(w)
-    // a link stopped during its first tries counts as done, so the links after it still come in order
-    if (b.first[w.index] == null) { b.first[w.index] = Result.failure(MediaGrab.Fail("stopped")); flush(app, chat, b) }
     if (b.waits.isEmpty()) MediaWaits.batches.remove(b)
 }
 

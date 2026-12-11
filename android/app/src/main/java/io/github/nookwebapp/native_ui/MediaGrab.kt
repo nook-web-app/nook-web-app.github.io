@@ -13,6 +13,7 @@ import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -182,6 +183,7 @@ object MediaGrab {
         if (warmed.size > 30) warmed.clear()
         val raw = warmScope.async { rawItems(url, q) }
         warmed[key] = Warm(System.currentTimeMillis(), raw, warmScope.async { finishAll(raw.await(), q) })
+        warmScope.launch { runCatching { raw.await().firstOrNull()?.let(::route) } }
     }
     private fun failed(d: kotlinx.coroutines.Deferred<*>) = d.isCompleted && d.getCompletionExceptionOrNull() != null
     private fun warmOf(url: String, q: String) = warmed["$url|$q"]?.takeIf { System.currentTimeMillis() - it.t < 4 * 60_000L && !failed(it.raw) }
@@ -190,6 +192,8 @@ object MediaGrab {
     // the first step: the card at once, with the site's own picture (a link) and what the site tells of the size and length
     suspend fun quickReady(url: String, q: String): List<Item> = withContext(Dispatchers.IO) {
         val raw = warmOf(url, q)?.let { w -> runCatching { w.raw.await() }.getOrNull() } ?: rawItems(url, q)
+        // the download's way to the file is checked meanwhile, so a tap on Download does not wait for it
+        warmScope.launch { runCatching { raw.firstOrNull()?.let(::route) } }
         raw.map { (i, s) ->
             val pic = i.thumb?.takeIf { !(i.site == "instagram" && i.kind == "video") }?.let(::smallPic)
             Item(Info(i.site, i.title, i.author, pic, i.dur, i.kind, if (q == "audio" && i.kind != "image" && i.dur > 0) i.dur * (AudioMp3.KBPS * 125L) + 70_000L else i.size), s)
@@ -546,15 +550,15 @@ object MediaGrab {
         // 1. the open data service (its files go up to the full size of the video, 18+ posts too), straight, then through the relay
         var a = runCatching { xFromFx(JSONObject(quickGet(fx))) }
         if (blocked(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
-        a.getOrNull()?.let { return xFiles(it) }
+        a.getOrNull()?.let { return it }
         // 2. a second open service of the same kind (it also reads 18+ posts)
         val v = vF.get()
-        v.getOrNull()?.let { return xFiles(it) }
+        v.getOrNull()?.let { return it }
         // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try), straight, then through the relay
         var sj = sF.get()
         if (blocked(sj.exceptionOrNull())) sj = runCatching { JSONObject(quickGet(syn, relay = true)) }
         val b = sj.mapCatching { xParse(it) }
-        b.getOrNull()?.let { got -> return xFiles(sj.getOrNull()?.let { j -> got.map { xCardDeeper(j, it) } } ?: got) }
+        b.getOrNull()?.let { got -> return sj.getOrNull()?.let { j -> got.map { xCardDeeper(j, it) } } ?: got }
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
         // the services that read 18+ posts fail on some of them for a while (X hides the post from them now and then): the app
         // keeps asking for a few minutes (see "X is slow" in the chat), so this answer is only for the moment
@@ -704,24 +708,23 @@ object MediaGrab {
                 val (info, src) = twice { igOne(m, kind, code, 0) }
                 // a reel or a video that came out as a picture is not what was asked for: the next mirror is tried
                 if (kind != "p" && info.kind == "image") { why = "no video"; continue }
-                // the page of the post says who wrote it and shows the picture of a video
-                val meta = if (info.author.isEmpty() || info.kind == "video" && info.thumb == null) runCatching { igFromHtml(get("https://$m/p/$code/", ua = BOT), m).first }.getOrNull() else null
-                fun named(i: Info) = if (meta != null) Info(i.site, meta.title, meta.author.ifEmpty { i.author }, i.thumb ?: meta.thumb.takeIf { i.kind == "video" }, i.dur, i.kind) else i
-                val out = arrayListOf(named(info) to src)
-                // a post with several pictures or videos: the mirror gives each by its number (the first one is also number 1)
-                if (kind == "p") {
-                    val pool = java.util.concurrent.Executors.newFixedThreadPool(5)
-                    try {
-                        val jobs = (2..10).map { n -> pool.submit<Pair<Info, Src>?> { runCatching { twice { igOne(m, kind, code, n) } }.getOrNull() } }
-                        // a file that could not be read is skipped (never the end of the post); a file seen already is not added twice
-                        for (j in jobs) {
-                            val one = runCatching { j.get(40, TimeUnit.SECONDS) }.getOrNull() ?: continue
-                            if (out.any { it.second.url == one.second.url }) continue
-                            out.add(named(one.first) to one.second)
-                        }
-                    } finally { pool.shutdownNow() }
-                }
-                return out
+                // the page of the post says who wrote it and shows the picture of a video; it is read at the same time as the other files
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+                try {
+                    val metaJob = if (info.author.isEmpty() || info.kind == "video" && info.thumb == null) pool.submit<Info?> { runCatching { igFromHtml(get("https://$m/p/$code/", ua = BOT), m).first }.getOrNull() } else null
+                    // a post with several pictures or videos: the mirror gives each by its number (the first one is also number 1)
+                    val jobs = if (kind == "p") (2..10).map { n -> pool.submit<Pair<Info, Src>?> { runCatching { twice { igOne(m, kind, code, n) } }.getOrNull() } } else emptyList()
+                    val meta = metaJob?.let { runCatching { it.get(20, TimeUnit.SECONDS) }.getOrNull() }
+                    fun named(i: Info) = if (meta != null) Info(i.site, meta.title, meta.author.ifEmpty { i.author }, i.thumb ?: meta.thumb.takeIf { i.kind == "video" }, i.dur, i.kind) else i
+                    val out = arrayListOf(named(info) to src)
+                    // a file that could not be read is skipped (never the end of the post); a file seen already is not added twice
+                    for (j in jobs) {
+                        val one = runCatching { j.get(40, TimeUnit.SECONDS) }.getOrNull() ?: continue
+                        if (out.any { it.second.url == one.second.url }) continue
+                        out.add(named(one.first) to one.second)
+                    }
+                    return out
+                } finally { pool.shutdownNow() }
             } catch (e: Exception) { why = (e as? Fail)?.message ?: e.javaClass.simpleName }
         }
         // only a "not found" or "forbidden" answer says the post may be private; a busy mirror is just a failed try
@@ -741,8 +744,11 @@ object MediaGrab {
         return ok
     }
     // the relay runs in Frankfurt: a server in India (where TikTok is banned too) could not reach TikTok either
-    private fun ttSrc(u: String, mime: String, ext: String, size: Long = 0): Src {
-        if (ttDirectWorks(u)) return Src(u, mime, ext, size = size)
+    private fun ttSrc(u: String, mime: String, ext: String, size: Long = 0): Src = Src(u, mime, ext, size = size)
+    // whether the phone's network reaches the file itself is only checked for the download (the card does not wait for it)
+    private fun ttRoute(src: Src): Src {
+        val u = src.url; val mime = src.mime; val ext = src.ext; val size = src.size
+        if (ttDirectWorks(u)) return src
         val tok = kotlinx.coroutines.runBlocking { Sb.token() } ?: return Src(u, mime, ext, size = size)
         val via = "$SB_URL/functions/v1/relay?forceFunctionRegion=eu-central-1&u=" + java.net.URLEncoder.encode(u, "UTF-8")
         return Src(via, mime, ext, mapOf("apikey" to SB_KEY, "Authorization" to "Bearer $tok", "x-region" to "eu-central-1"), size = size)
@@ -1072,11 +1078,19 @@ object MediaGrab {
     fun mp3On(@Suppress("UNUSED_PARAMETER") ctx: Context) = true
 
     // index: which file of a post with several (0 for the first)
+    // the way to the file for a download: X and TikTok files go through the relay when this phone's network blocks them
+    // (checked once in a while, and already while the card is made, so a tap on Download does not wait for it)
+    private fun route(p: Pair<Info, Src>): Pair<Info, Src> = when (p.first.site) {
+        "x" -> xFiles(listOf(p)).first()
+        "tiktok" -> p.first to ttRoute(p.second)
+        else -> p
+    }
+
     suspend fun save(ctx: Context, url: String, q: String, index: Int, cover: String? = null, folder: String = "", onProgress: (Float) -> Unit): Saved = withContext(Dispatchers.IO) {
         // only the file to save is worked out (no picture is made for the others)
         val folder = folder.ifEmpty { defaultFolder(ctx, q == "audio") }
         val all = rawItems(url, q)
-        val pick = all.getOrNull(index.coerceIn(0, all.size - 1)) ?: throw Fail("That post has nothing to save")
+        val pick = all.getOrNull(index.coerceIn(0, all.size - 1))?.let(::route) ?: throw Fail("That post has nothing to save")
         val item = Item(Info(pick.first.site, pick.first.title, pick.first.author, pick.first.thumb, pick.first.dur, pick.first.kind, sizeFor(pick.first, pick.second)), pick.second)
         val info = item.info; val first = item.src
         val root = File(ctx.cacheDir, "media").apply { mkdirs() }

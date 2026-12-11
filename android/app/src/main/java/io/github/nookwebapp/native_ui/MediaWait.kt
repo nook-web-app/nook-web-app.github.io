@@ -138,36 +138,27 @@ fun androidx.compose.foundation.lazy.LazyListScope.mediaWaitItems(app: AppState,
                 }, b.links, b.folder)
             }
         }
-        for (w in b.waits) item(key = "mw-" + w.id) {
+        // while any link is still being read: the typing dots, as when someone is writing
+        if (b.waits.any { !it.failed }) item(key = "md-" + b.id) {
+            Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) { TypingBubble() }
+        }
+        // a link that did not work: a small answer that says why; a tap tries again, a hold removes it
+        for (w in b.waits.filter { it.failed }) item(key = "mw-" + w.id) {
             Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                MediaWaitCard(w, b.audio, onRetry = { runLink(app, chat, b, w, null) }, onStop = { stop(app, chat, b, w) })
+                WaitFailed(w, onRetry = { runLink(app, chat, b, w, null) }, onLong = {
+                    app.open(listOf(SheetItem("Try again", "refresh") { runLink(app, chat, b, w, null) }, SheetItem("Remove", "close", danger = true) { stop(app, chat, b, w) }))
+                })
             }
         }
     }
 }
 
 @Composable
-private fun MediaWaitCard(w: MediaWait, audio: Boolean, onRetry: () -> Unit, onStop: () -> Unit) {
+private fun WaitFailed(w: MediaWait, onRetry: () -> Unit, onLong: () -> Unit) {
     val c = LocalNook.current
-    val shape = RoundedCornerShape(Rad.bubble)
-    val site = MediaGrab.site(w.link) ?: "web"
-    // the place of the picture breathes while the link is read
-    val pulse = rememberInfiniteTransition(label = "wait")
-    val a by pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
-    Column(Modifier.fillMaxWidth(0.82f).widthIn(max = 320.dp).clip(shape).background(c.bg2)) {
-        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = if (w.failed) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).graphicsLayer { alpha = if (w.failed) 1f else a }.clip(RoundedCornerShape(12.dp)).background(c.muted.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                NIcon(if (w.failed) "refresh" else if (audio) "download" else "image", 22.dp, c.muted)
-            }
-            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T(MediaGrab.siteName(site, w.link), weight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
-                T(w.state, Fs.xs, color = c.muted, maxLines = 2)
-            }
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).pointerInput(w.id) { detectTapGestures(onTap = { onStop() }) }, contentAlignment = Alignment.Center) {
-                NIcon("close", 16.dp, c.muted)
-            }
-        }
-        if (w.failed) Pill("Try again", Btn.Pri, small = true, modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) { onRetry() }
-        else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = c.accent, trackColor = c.bg2)
+    val site = MediaGrab.siteName(MediaGrab.site(w.link) ?: "web", w.link)
+    Column(Modifier.widthIn(max = 300.dp).clip(bubbleShape(true)).background(theirBubble()).pointerInput(w.id) { detectTapGestures(onTap = { onRetry() }, onLongPress = { onLong() }) }.padding(horizontal = 14.dp, vertical = 9.dp)) {
+        T("$site: " + w.state, Fs.base, color = c.fg)
+        T("Tap to try again", Fs.xs, color = c.muted, modifier = Modifier.padding(top = 2.dp))
     }
 }

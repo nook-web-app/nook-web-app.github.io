@@ -683,6 +683,9 @@ object MediaGrab {
         val (info, src) = got ?: throw (lastErr ?: Fail("no answer"))
         // an address of the mirror itself is followed to the file behind it
         val real = if (src.url.contains("//$m/")) runCatching { still.newCall(Request.Builder().url(src.url).header("User-Agent", BOT).build()).execute().use { it.header("Location") } }.getOrNull()?.takeIf { it.startsWith("https://") } ?: src.url else src.url
+        // a "video" that turns out to be a picture (some mirrors send the cover of a reel they could not read) is a picture: the next mirror is tried
+        if (info.kind == "video" && Regex("\\.(jpe?g|png|webp|heic)$").containsMatchIn(real.substringBefore('?').lowercase()))
+            return Info(info.site, info.title, info.author, real, 0, "image") to Src(real, "image/jpeg", "jpg")
         return info to Src(real, src.mime, src.ext)
     }
 
@@ -694,9 +697,13 @@ object MediaGrab {
             when {
                 r.code in 300..399 && loc != null && loc.startsWith("https://") -> {
                     // a reel is a video unless the file says it is a picture; a post is told by its address or the type of the file
-                    val t = typeOf(loc)
-                    val vid = t.startsWith("video") || Regex("\\.mp4(\\?|$)").containsMatchIn(loc) || loc.contains("/video") ||
-                        (kind != "p" && !t.startsWith("image") && !Regex("\\.(jpe?g|png|webp)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(loc))
+                    // the file's own name decides first (a cover picture can carry "video" in its address), then the type the server gives
+                    val path = loc.substringBefore('?').lowercase()
+                    val vid = when {
+                        Regex("\\.(jpe?g|png|webp|heic)$").containsMatchIn(path) -> false
+                        path.endsWith(".mp4") || path.endsWith(".mov") -> true
+                        else -> typeOf(loc).let { t -> t.startsWith("video") || (kind != "p" && !t.startsWith("image")) }
+                    }
                     if (vid) Info("instagram", "Instagram", "", null, 0, "video") to Src(loc, "video/mp4", "mp4")
                     else Info("instagram", "Instagram", "", loc, 0, "image") to Src(loc, "image/jpeg", "jpg")
                 }
@@ -710,11 +717,27 @@ object MediaGrab {
         val kind = if (p.first.equals("reels", true)) "reel" else p.first.lowercase()
         val code = p.second
         var why = "no answer"
-        for (m in mirrors) {
-            try {
-                val (info, src) = twice { igOne(m, kind, code, 0) }
-                // a reel or a video that came out as a picture is not what was asked for: the next mirror is tried
-                if (kind != "p" && info.kind == "image") { why = "no video"; continue }
+        // every mirror is asked at the same time; the first one that gives what was asked for (a video for a reel) is used
+        var cover = false
+        val race = java.util.concurrent.Executors.newFixedThreadPool(mirrors.size)
+        val found: Triple<String, Info, Src>? = try {
+            val cs = java.util.concurrent.ExecutorCompletionService<Pair<String, Result<Pair<Info, Src>>>>(race)
+            mirrors.forEach { m -> cs.submit { m to runCatching { twice { igOne(m, kind, code, 0) } } } }
+            var pick: Triple<String, Info, Src>? = null
+            for (i in mirrors.indices) {
+                val (m, r) = cs.poll(30, TimeUnit.SECONDS)?.get() ?: break
+                val e = r.exceptionOrNull()
+                if (e != null) { if (!Regex("40[34]").containsMatchIn(why)) why = (e as? Fail)?.message ?: e.javaClass.simpleName; continue }
+                val (info, src) = r.getOrThrow()
+                // a reel or a video that came out as a picture is not what was asked for: another mirror's answer is waited for
+                if (kind != "p" && info.kind == "image") { cover = true; continue }
+                pick = Triple(m, info, src); break
+            }
+            pick
+        } finally { race.shutdownNow() }
+        if (found != null) {
+            val (m, info, src) = found
+            run {
                 // the page of the post says who wrote it and shows the picture of a video; it is read at the same time as the other files
                 val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
                 try {
@@ -732,8 +755,9 @@ object MediaGrab {
                     }
                     return out
                 } finally { pool.shutdownNow() }
-            } catch (e: Exception) { why = (e as? Fail)?.message ?: e.javaClass.simpleName }
+            }
         }
+        if (cover) throw Fail("Couldn't get this reel's video right now, only its cover")
         // only a "not found" or "forbidden" answer says the post may be private; a busy mirror is just a failed try
         throw Fail(if (Regex("40[34]").containsMatchIn(why)) "That post might be private" else "Instagram is busy, try again soon")
     }

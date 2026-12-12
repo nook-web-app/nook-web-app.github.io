@@ -197,7 +197,9 @@ object MediaGrab {
 
     // the first step: the card at once, with the site's own picture (a link) and what the site tells of the size and length
     suspend fun quickReady(url: String, q: String): List<Item> = withContext(Dispatchers.IO) {
-        val raw = warmOf(url, q)?.let { w -> runCatching { w.raw.await() }.getOrNull() } ?: rawItems(url, q)
+        // a warm read that hangs is not waited for: after 25 seconds the link is read afresh, and that read is cut after 50
+        val raw = warmOf(url, q)?.let { w -> runCatching { kotlinx.coroutines.withTimeoutOrNull(25_000) { w.raw.await() } }.getOrNull() }
+            ?: (kotlinx.coroutines.withTimeoutOrNull(50_000) { rawItems(url, q) } ?: throw Fail("The site is too slow with this link"))
         // the download's way to the file is checked meanwhile, so a tap on Download does not wait for it
         warmScope.launch { runCatching { raw.firstOrNull()?.let(::route) } }
         raw.map { (i, s) ->

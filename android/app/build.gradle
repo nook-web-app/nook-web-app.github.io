@@ -5,7 +5,7 @@ def nookTest = project.findProperty('nookTest')
 android {
     namespace 'io.github.nookwebapp.native_ui'
     compileSdk 34
-    defaultConfig { applicationId 'io.github.nookwebapp.nativeui'; minSdk 26; targetSdk 34; versionCode 34976; versionName '3.49.76' }
+    defaultConfig { applicationId 'io.github.nookwebapp.nativeui'; minSdk 26; targetSdk 34; versionCode 34977; versionName '3.49.77' }
     defaultConfig {
         buildConfigField 'boolean', 'NOOK_TEST', nookTest ? 'true' : 'false'
         // the test app gets its own name and icon, and claims none of Nook's links (a reset or confirm link keeps opening Nook)

@@ -95,7 +95,7 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
         // the owner asked for it: a card never comes faster than 0.8 to 2.3 seconds (at random), so it feels like it was fetched
         val shownAt = System.currentTimeMillis() + kotlin.random.Random.nextLong(800, 2301)
         suspend fun ask(): Result<List<MediaGrab.Item>> = runCatching {
-            MediaGrab.quickReady(link, b.qualFor(link))
+            (kotlinx.coroutines.withTimeoutOrNull(90_000) { MediaGrab.quickReady(link, b.qualFor(link)) } ?: throw MediaGrab.Fail("The site is too slow with this link"))
                 .also { if (it.isEmpty()) throw MediaGrab.Fail("That link has nothing to save") }
         }
         suspend fun once(): Result<List<MediaGrab.Item>> = if (gate != null) { gate.acquire(); try { ask() } finally { gate.release() } } else ask()

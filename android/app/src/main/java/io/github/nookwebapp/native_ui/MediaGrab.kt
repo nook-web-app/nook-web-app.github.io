@@ -571,6 +571,8 @@ object MediaGrab {
         listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
         // the services that read 18+ posts fail on some of them for a while (X hides the post from them now and then): the app
         // keeps asking for a few minutes (see "X is slow" in the chat), so this answer is only for the moment
+        // the open service says the post does not exist (a deleted post or a suspended account answer like this, and so do some 18+ posts): shorter retries
+        if (a.exceptionOrNull()?.message.orEmpty().contains("404")) throw Fail("X can't find that post, it may be deleted or its account suspended")
         throw Fail("X is slow with this post")
     }
 

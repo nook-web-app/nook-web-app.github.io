@@ -116,7 +116,9 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
         // again for about three minutes, and its card comes in when it works
         if (!final(r.exceptionOrNull())) {
             w.state = (r.exceptionOrNull()?.message?.takeIf { it.isNotBlank() && r.exceptionOrNull() is MediaGrab.Fail } ?: "The site is slow") + ", still trying"
-            for (wait in listOf(10, 20, 30, 45, 60)) {
+            // a post X says it cannot find is asked again only for a minute (it is mostly really gone); a busy site for about three
+            val notThere = r.exceptionOrNull()?.message.orEmpty().contains("can't find")
+            for (wait in if (notThere) listOf(10, 20, 30) else listOf(10, 20, 30, 45, 60)) {
                 delay(wait * 1000L)
                 r = ask()
                 if (r.isSuccess || final(r.exceptionOrNull())) break

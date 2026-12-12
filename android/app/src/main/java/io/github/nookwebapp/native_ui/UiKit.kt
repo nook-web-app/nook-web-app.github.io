@@ -52,6 +52,10 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.shadow
 import kotlin.math.roundToInt
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 
 // Small building blocks that match the web app's CSS classes one to one (the class name is in each comment).
 
@@ -584,4 +588,42 @@ fun FoldAway(gone: Boolean, content: @Composable () -> Unit) {
 suspend fun androidx.compose.foundation.lazy.LazyListState.toTop() {
     if (firstVisibleItemIndex > 3) scrollToItem(3)
     animateScrollToItem(0)
+}
+
+// a note that can be dragged anywhere and thrown away: a drag follows the finger, a let go that is far enough or fast enough
+// carries it off the screen and calls onGone, otherwise it springs back; taps on what is inside it still work
+fun Modifier.flingAway(key: Any?, onGone: () -> Unit): Modifier = composed {
+    val off = remember(key) { androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter) }
+    val scope = rememberCoroutineScope()
+    val gone by rememberUpdatedState(onGone)
+    this.pointerInput(key) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            vt.addPosition(down.uptimeMillis, down.position)
+            var cur = off.value
+            val first = awaitTouchSlopOrCancellation(down.id) { ch, _ -> ch.consume() } ?: return@awaitEachGesture
+            cur += first.positionChange()
+            vt.addPosition(first.uptimeMillis, first.position)
+            scope.launch { off.snapTo(cur) }
+            drag(first.id) { ch ->
+                ch.consume()
+                vt.addPosition(ch.uptimeMillis, ch.position)
+                cur += ch.positionChange()
+                val c = cur
+                scope.launch { off.snapTo(c) }
+            }
+            val v = vt.calculateVelocity()
+            val speed = kotlin.math.hypot(v.x, v.y)
+            val dist = cur.getDistance()
+            if (dist > 70.dp.toPx() || speed > 1200f) {
+                val dir = if (speed > 400f) Offset(v.x / speed, v.y / speed) else Offset(cur.x / dist, cur.y / dist)
+                scope.launch {
+                    off.animateTo(cur + dir * 1800f, androidx.compose.animation.core.tween(240))
+                    gone()
+                }
+            } else scope.launch { off.animateTo(Offset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f)) }
+        }
+    }
+        .graphicsLayer { translationX = off.value.x; translationY = off.value.y; alpha = 1f - (off.value.getDistance() / 900f).coerceIn(0f, 0.7f) }
 }

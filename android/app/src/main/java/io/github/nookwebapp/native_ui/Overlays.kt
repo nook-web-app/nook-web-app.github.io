@@ -168,7 +168,7 @@ fun ToastHost(app: AppState) {
         AnimatedVisibility(t != null, enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { 8 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { 8 }) {
             val s = shown ?: return@AnimatedVisibility
             Row(
-                Modifier.widthIn(max = minOf(LocalConfiguration.current.screenWidthDp * 0.88f, 340f).dp)
+                Modifier.flingAway(s) { app.toast = null }.widthIn(max = minOf(LocalConfiguration.current.screenWidthDp * 0.88f, 340f).dp)
                     .shadow(16.dp, RoundedCornerShape(Rad.m), ambientColor = Color(0x38000000), spotColor = Color(0x38000000))
                     .clip(RoundedCornerShape(Rad.m)).background(c.bg2).border(1.dp, c.line, RoundedCornerShape(Rad.m)).padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -461,9 +461,17 @@ fun ZCardHost(app: AppState) {
 fun UpdateHost(app: AppState) {
     val c = LocalNook.current
     val p = app.updProgress ?: return
+    // thrown away, the card becomes a thin bar under the status bar that keeps filling; a tap on the bar brings the card back
+    if (app.updMini) {
+        Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(14.dp).tap { app.updMini = false }, contentAlignment = Alignment.TopStart) {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(c.accent.copy(alpha = 0.25f)))
+            Box(Modifier.fillMaxWidth(if (p >= 0f) p.coerceIn(0f, 1f) else 0.3f).height(3.dp).background(c.accent))
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(bottom = 72.dp), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.widthIn(max = minOf(LocalConfiguration.current.screenWidthDp * 0.88f, 340f).dp).fillMaxWidth()
+            Modifier.flingAway(Unit) { app.updMini = true }.widthIn(max = minOf(LocalConfiguration.current.screenWidthDp * 0.88f, 340f).dp).fillMaxWidth()
                 .shadow(16.dp, RoundedCornerShape(Rad.m), ambientColor = Color(0x38000000), spotColor = Color(0x38000000))
                 .clip(RoundedCornerShape(Rad.m)).background(c.bg2).border(1.dp, c.line, RoundedCornerShape(Rad.m)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -374,7 +374,7 @@ class MainActivity : ComponentActivity() {
         // one bar for both parts: the download fills the first 80 percent, the install the rest
         app.updBusy = true
         // the bar shows for an automatic update too (only the error messages are left out then): the app restarts when it is installed
-        app.updPhase = "Downloading the update"; app.updProgress = 0f
+        app.updPhase = "Downloading the update"; app.updMini = false; app.updProgress = 0f
         Thread {
             // a try that fails (a slow start, a cut line) is made once more before it is called a failure
             var f: File? = null

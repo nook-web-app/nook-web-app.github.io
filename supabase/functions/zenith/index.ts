@@ -131,7 +131,7 @@ const END_CALL = {
   description: "Hang up the call. Use it only when the conversation is clearly over (they said bye, talk later, gotta go, or you both said goodbye), and only after you said a short goodbye out loud.",
   parameters: { type: "OBJECT", properties: { why: { type: "STRING", description: "A few words on why the call ends" } } },
 };
-function liveConfig(tz: string, resume: string, simple = false, system = LIVE_SYSTEM) {
+function liveConfig(tz: string, resume: string, simple = false, system = LIVE_SYSTEM, vad = false) {
   let when = "";
   try { when = new Date().toLocaleString("en-US", { timeZone: tz || "UTC", dateStyle: "full", timeStyle: "short" }); } catch { when = new Date().toUTCString(); }
   return {
@@ -143,6 +143,8 @@ function liveConfig(tz: string, resume: string, simple = false, system = LIVE_SY
     // for an accent); `simple` is what the phone asks for after a connection was refused, in case a model does not take the list
     inputAudioTranscription: simple ? {} : { languageCodes: ["en-US", "ar-EG"] },
     outputAudioTranscription: {},
+    // the phone decides when a turn starts and ends (it sends activityStart and activityEnd), so the service's own detection is off
+    ...(vad ? { realtimeInputConfig: { automaticActivityDetection: { disabled: true } } } : {}),
     sessionResumption: resume ? { handle: resume } : {},
     // a long call keeps going (the oldest part of the call is squeezed instead of the call ending) and he keeps what was said
     ...(simple ? {} : { contextWindowCompression: { slidingWindow: {} } }),
@@ -374,7 +376,7 @@ Deno.serve(async (req) => {
           + "\n\n" + CALL_RULES;
       }
     } catch { /* the plain persona */ }
-    const cfg = liveConfig(tz, resume, body.simple === true, system);
+    const cfg = liveConfig(tz, resume, body.simple === true, system, body.vad === true);
     const note = async (what: string) => {
       try { await admin.rpc("nook_ai_full", { p_model: ("debug:live:" + model + ":" + what).replace(/[^\w .,:'-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 150), p_limit: 1 }); } catch { /* only a note */ }
     };

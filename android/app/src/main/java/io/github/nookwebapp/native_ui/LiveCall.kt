@@ -76,6 +76,9 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
     private var caps: LocalCaptions? = null
     @Volatile private var greetAt = 0L
     @Volatile private var greetDone = false
+    // the phone decides when the person starts and stops talking (the service's own detection is off): activityStart goes out with the first words, activityEnd after a short silence
+    @Volatile private var manual = false
+    @Volatile private var gen = 0
 
     fun start() { app.scope.launch(Dispatchers.IO) { connect() } }
 
@@ -104,7 +107,7 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
         if (stopped) return
         // a token and configuration that were fetched ahead of time (when the chat was opened, or when the phone started to ring) save the first step
         val warm = if (resume == null && modelIdx == 0 && !simple) CallWarm.take() else null
-        val r = if (warm != null) Fn(true, 200, warm) else Sb.fn("zenith", JSONObject().put("action", "live").put("model", modelIdx).put("tz", java.util.TimeZone.getDefault().id).put("resume", resume ?: "").put("simple", simple), timeoutS = 20)
+        val r = if (warm != null) Fn(true, 200, warm) else Sb.fn("zenith", JSONObject().put("action", "live").put("model", modelIdx).put("tz", java.util.TimeZone.getDefault().id).put("resume", resume ?: "").put("simple", simple).put("vad", !simple), timeoutS = 20)
         if (stopped) return
         models = r.body.optInt("models", models)
         modelName = r.body.optString("model")
@@ -116,6 +119,8 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
             if (!open && modelIdx < models - 1) { modelIdx++; connect() } else fail(if (r.body.optString("why") == "blocked") "Zenith didn't pick up" else if (r.status == 0) "No connection. Try the call again" else "The call could not start" + r.body.optString("why").takeIf { it.isNotEmpty() }?.let { " (" + it.take(120) + ")" }.orEmpty())
             return
         }
+        manual = setup.optJSONObject("realtimeInputConfig")?.optJSONObject("automaticActivityDetection")?.optBoolean("disabled") == true
+        gen++
         val client = Sb.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build()
         val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=" + URLEncoder.encode(tok, "UTF-8")
         open = false
@@ -363,11 +368,18 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
                 val buf = ByteArray(3200)
                 // a quiet voice is lifted before it goes to the model (it hears and writes down a soft voice badly): up to 6 times louder, never for silence
                 var gain = 1.0
+                // the detection of speech on the phone: a frame is 100 ms; talking starts after 200 ms of sound clearly above the room's noise, and ends after 0.9 s without
+                var active = false; var speechMs = 0; var quietMs = 0; var talkMs = 0; var floor = 150.0; var myGen = gen
+                val pre = java.util.ArrayDeque<ByteArray>()
+                val raw = fun(m: String) { ws?.send(m) }
+                val endTalk = { if (active) { raw("{\"realtimeInput\":{\"activityEnd\":{}}}"); active = false }; speechMs = 0; quietMs = 0; pre.clear() }
                 runCatching { r.startRecording() }
                 while (!stopped) {
                     val n = runCatching { r.read(buf, 0, buf.size) }.getOrDefault(-1)
                     if (n <= 0) { if (n < 0) break else continue }
-                    if (s.muted || !open) continue
+                    // a new connection starts without a turn that was open on the old one
+                    if (myGen != gen) { myGen = gen; active = false; speechMs = 0; quietMs = 0; pre.clear() }
+                    if (s.muted || !open) { if (manual) endTalk(); continue }
                     // the first words of the call are his: the microphone waits until he has finished saying hey, so nothing cuts him off
                     if (!greetDone && greeted && System.currentTimeMillis() - greetAt < 9000) continue
                     var sum = 0.0
@@ -385,10 +397,31 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
                         }
                     }
                     // on the speaker the microphone waits while he talks (and a moment after); on the earpiece or a headset he can be interrupted
-                    if (s.speaker && System.currentTimeMillis() < playUntil + 450) continue
-                    val msg = "{\"realtimeInput\":{\"audio\":{\"data\":\"" + Base64.encodeToString(buf, 0, n, Base64.NO_WRAP) + "\",\"mimeType\":\"audio/pcm;rate=16000\"}}}"
-                    ws?.send(msg)
-                    caps?.feed(buf, n)
+                    if (s.speaker && System.currentTimeMillis() < playUntil + 450) { if (manual) endTalk(); continue }
+                    fun frame(b: ByteArray, len: Int) {
+                        ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"" + Base64.encodeToString(b, 0, len, Base64.NO_WRAP) + "\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+                        caps?.feed(b, len)
+                    }
+                    if (!manual) { frame(buf, n); continue }
+                    val ms = n / 32
+                    val loud = rms > (if (active) 0.6 else 1.0) * maxOf(380.0, floor * 3.0)
+                    if (!active) {
+                        // what the room sounds like when nobody talks (so a noisy room does not count as talking)
+                        if (!loud) floor = floor * 0.95 + minOf(rms, 1500.0) * 0.05
+                        pre.addLast(buf.copyOf(n)); while (pre.size > 3) pre.removeFirst()
+                        speechMs = if (loud) speechMs + ms else 0
+                        if (speechMs >= 200) {
+                            raw("{\"realtimeInput\":{\"activityStart\":{}}}")
+                            active = true; quietMs = 0; talkMs = 0
+                            for (f in pre) frame(f, f.size)
+                            pre.clear()
+                        }
+                    } else {
+                        frame(buf, n)
+                        talkMs += ms
+                        quietMs = if (loud) 0 else quietMs + ms
+                        if (quietMs >= 900 || talkMs > 45_000) endTalk()
+                    }
                 }
                 runCatching { r.stop() }; runCatching { r.release() }
             }.apply { name = "nook-call-in"; isDaemon = true; start() }

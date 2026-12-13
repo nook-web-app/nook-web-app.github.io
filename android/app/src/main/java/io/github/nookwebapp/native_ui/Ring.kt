@@ -106,7 +106,7 @@ object CallWarm {
         if (busy || fresh()) return
         busy = true
         try {
-            val r = Sb.fn("zenith", JSONObject().put("action", "live").put("model", 0).put("tz", java.util.TimeZone.getDefault().id).put("resume", "").put("simple", false), timeoutS = 20)
+            val r = Sb.fn("zenith", JSONObject().put("action", "live").put("model", 0).put("tz", java.util.TimeZone.getDefault().id).put("resume", "").put("simple", false).put("vad", true), timeoutS = 20)
             if (r.ok && r.body.optBoolean("ok") && r.body.optString("token").isNotEmpty()) { kept = r.body; at = System.currentTimeMillis() }
         } finally { busy = false }
     }

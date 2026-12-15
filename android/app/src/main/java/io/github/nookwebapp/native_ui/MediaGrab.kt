@@ -88,8 +88,14 @@ object MediaGrab {
     }
     // "/media" or "/audio" typed alone: the links are picked out of the clipboard on the phone. Nothing else of the clipboard is kept or sent: only the
     // addresses of the sites that can be saved from (YouTube, Instagram, TikTok, X, Reddit), never any other page (a reset link or an address with a secret in it is not one)
-    fun clipboardLinks(text: String): List<String> =
-        commandLinks("/media " + text.take(30_000).replace(GLUED, " ").replace(Regex("\\s+"), " "))?.filter { site(it).let { s -> s != null && s != "web" } }.orEmpty()
+    // every "http..." runs to the next space of any kind (a no-break or zero-width one too), the next "http", or the end of the text
+    private val CLIP_URL = Regex("https?://[^\\s\\u00A0\\u200B-\\u200D\\u2028\\u2029\\u202F\\u2060\\uFEFF]+?(?=https?://|[\\s\\u00A0\\u200B-\\u200D\\u2028\\u2029\\u202F\\u2060\\uFEFF]|$)", RegexOption.IGNORE_CASE)
+    fun clipboardLinks(text: String): List<String> {
+        val found = CLIP_URL.findAll(text.take(30_000)).map { it.value }.toList()
+        // a link written without "https://" (x.com/...) is still read from the words around it
+        val words = text.take(30_000).split(Regex("[\\s\\u00A0\\u200B-\\u200D\\u2028\\u2029\\u202F\\u2060\\uFEFF]+")).filter { !it.contains("://") }
+        return commandLinks("/media " + (found + words).joinToString(" "))?.filter { site(it).let { s -> s != null && s != "web" } }.orEmpty()
+    }
     // the marks a link picks up when it is pasted inside a sentence: quotes or brackets around it, a full stop or a comma after it
     // (a closing bracket stays when the link has its own opening one, as some pages do)
     private fun cleanLink(w: String): String {

@@ -347,7 +347,9 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             if (got.isEmpty()) app.say(if (audio) "No links in your clipboard. Type /audio and a link" else "No links in your clipboard. Type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
                             else {
                                 setText("")
-                                app.say(if (got.size == 1) "Took 1 link from your clipboard" else "Took ${got.size} links from your clipboard")
+                                val seen = Regex("https?://", RegexOption.IGNORE_CASE).findAll(clip).count()
+                                // when the clipboard holds more addresses than were taken, the note says so (and why: they are not sites that can be saved from)
+                                app.say((if (got.size == 1) "Took 1 link from your clipboard" else "Took ${got.size} links from your clipboard") + (if (seen > got.size) " ($seen addresses in it, ${clip.length} letters)" else ""))
                                 val cmdText = (if (audio) "/audio " else "/media " + (if (got.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + got.joinToString(" ")
                                 startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, got, audio, qtext, ""))
                             }

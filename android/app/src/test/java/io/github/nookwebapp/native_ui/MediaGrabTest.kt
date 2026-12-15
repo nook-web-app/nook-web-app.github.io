@@ -251,4 +251,14 @@ class MediaGrabTest {
         val l = MediaGrab.clipboardLinks(clip)
         assertEquals(3, l.size)
     }
+
+    // whatever stands between copied links (nothing, a no-break space, a zero-width mark, a line break) they are told apart
+    @Test fun clipboardLinksAnySeparator() {
+        val a = "https://x.com/fat_gay2/status/2132636110488568082?a=Af_z4uSLcnt0WM12Qyo&s=19"
+        val b = "https://x.com/dogssaveworld/status/2132628453195125074?a=fI5g7eCIrKUAG1a00cQ&s=19"
+        val c = "https://x.com/Cydia180/status/2132459394361438676?s=19"
+        for (sep in listOf("", "\u00A0", "\u200B", "\uFEFF", "\u2028", "\n", "\r\n", " , ", "\u200B\u200B"))
+            assertEquals("separator " + sep.map { it.code }, 3, MediaGrab.clipboardLinks(a + sep + b + sep + c).size)
+        assertEquals(3, MediaGrab.clipboardLinks("/media $a$b$c").size)
+    }
 }

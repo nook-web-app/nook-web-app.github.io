@@ -281,6 +281,18 @@ class MainActivity : ComponentActivity() {
 
     // something shared to Nook from another app (the web app's share target): a post, or a message
     private fun takeShared(i: Intent) {
+        // a link of a site that can be saved from (X, YouTube, Instagram, TikTok, Reddit) goes into the basket of "/media" and "/audio", and the phone goes back to the app it came from
+        if (i.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true && i.getParcelableExtra<android.os.Parcelable>(Intent.EXTRA_STREAM) == null) {
+            val shared = listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
+            val got = MediaGrab.clipboardLinks(shared)
+            if (got.isNotEmpty()) {
+                setIntent(Intent())
+                val n = LinkBasket.add(applicationContext, got)
+                android.widget.Toast.makeText(this, if (n == 1) "Saved for /media (1 link in the basket)" else "Saved for /media ($n links in the basket)", android.widget.Toast.LENGTH_SHORT).show()
+                moveTaskToBack(true)
+                return
+            }
+        }
         val dir = app.store.mediaDir ?: return
         val text = cleanText(listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n").trim())
         @Suppress("DEPRECATION")

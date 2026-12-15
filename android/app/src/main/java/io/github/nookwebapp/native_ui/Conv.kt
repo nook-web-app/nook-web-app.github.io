@@ -341,15 +341,16 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             app.say(if (folder == "default") (if (audio) "/audio saves in Music again" else "/media saves in the usual places") else (if (audio) "/audio saves in " else "/media saves in ") + folder)
                         }
                         links.isEmpty() -> {
-                            // the command alone: the links in the clipboard are used (read here on the phone; only the links are kept, see clipboardLinks)
+                            // the command alone: the links shared to Nook (the basket) and the one in the clipboard are used (the clipboard is read here on the phone;
+                            // only links of the sites that can be saved from are kept, see clipboardLinks)
                             val clip = runCatching { (app.ctx?.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.let { cl -> (0 until cl.itemCount).joinToString("\n") { cl.getItemAt(it).coerceToText(app.ctx).toString() } } }.getOrNull().orEmpty()
-                            val got = MediaGrab.clipboardLinks(clip)
-                            if (got.isEmpty()) app.say(if (audio) "No links in your clipboard. Type /audio and a link" else "No links in your clipboard. Type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
+                            val basket = app.ctx?.let { LinkBasket.get(it) }.orEmpty()
+                            val got = (basket + MediaGrab.clipboardLinks(clip)).distinctBy { MediaGrab.linkKey(it) }.take(60)
+                            if (got.isEmpty()) app.say(if (audio) "No links in your basket or clipboard. Share links to Nook or type /audio and a link" else "No links in your basket or clipboard. Share links to Nook or type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
                             else {
                                 setText("")
-                                val seen = Regex("https?://", RegexOption.IGNORE_CASE).findAll(clip).count()
-                                // when the clipboard holds more addresses than were taken, the note says so (and why: they are not sites that can be saved from)
-                                app.say((if (got.size == 1) "Took 1 link from your clipboard" else "Took ${got.size} links from your clipboard") + (if (seen > got.size) " ($seen addresses in it, ${clip.length} letters)" else ""))
+                                app.ctx?.let { LinkBasket.clear(it) }
+                                app.say((if (got.size == 1) "Took 1 link" else "Took ${got.size} links") + (if (basket.isNotEmpty()) " (${basket.size} from your basket)" else " from your clipboard"))
                                 val cmdText = (if (audio) "/audio " else "/media " + (if (got.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + got.joinToString(" ")
                                 startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, got, audio, qtext, ""))
                             }
@@ -398,7 +399,15 @@ private fun Bubble(m: LMsg, open: Boolean, onTap: () -> Unit, onDouble: (() -> U
         // "/media link": the command stays in view with its link shortened, and the card of the video answers on the left
         m.mcard?.let { card ->
             val shown = card.optInt("n") == 0 && card.optInt("x") != 1
-            if (shown) MediaCmd(card.optString("u"), card.optString("s"), card.optString("q"), tap, hold, card.optJSONArray("l")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(), card.optString("f"))
+            // a tap on the command lists every link that was sent: a tap on one opens it, "Copy all links" copies them
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            val showLinks = {
+                val app = AppState.current
+                val ls = MediaGrab.commandLinks(MediaGrab.normalize(m.text)).orEmpty().ifEmpty { listOf(card.optString("u")) }
+                if (app != null) app.open(ls.map { l -> SheetItem(l.removePrefix("https://").let { if (it.length > 44) it.take(43) + "\u2026" else it }) { runCatching { uri.openUri(l) } } } +
+                    listOf(SheetItem("Copy all links", "copy") { app.clipboard(ls.joinToString("\n")) }, SheetItem("Cancel", cancel = true)), if (ls.size == 1) "Link sent" else "${ls.size} links sent")
+            }
+            if (shown) MediaCmd(card.optString("u"), card.optString("s"), card.optString("q"), showLinks, hold, card.optJSONArray("l")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(), card.optString("f"))
             Box(Modifier.align(Alignment.Start).padding(top = if (shown) 4.dp else 0.dp)) { MediaCard(m, tap, hold) }
         }
         m.rpost?.let { Box(Modifier.padding(top = if (m.imgs.isNotEmpty()) 4.dp else 0.dp)) { RCard(it.id, it.u) } }

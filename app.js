@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.84";
+const APP_VERSION = "3.49.85";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1031,7 +1031,16 @@ function mediaCmd(m) {
     const n = c && Array.isArray(c.l) && c.l.length > 1 ? c.l.length : words.length || 1;
     const hosts = [...new Set((c && Array.isArray(c.l) && c.l.length > 1 ? c.l : words).map(w => hostOf(/^https?:/i.test(w) ? w : "https://" + w)))].slice(0, 3);
     const q = /^\/(4k|2k|1080p|720p)$/i.exec(t.split(/\s+/)[1] || "");
-    out.push(h("div", { class: "bub mcmd" }, h("b", {}, cmd ? cmd[0].toLowerCase() : "/media"), q ? " " + q[0].toLowerCase() : "", " ", n > 1 ? n + " links" : hosts[0] || "", n > 1 && hosts.length ? " · " + hosts.join(", ") : ""));
+    const bub = h("div", { class: "bub mcmd" }, h("b", {}, cmd ? cmd[0].toLowerCase() : "/media"), q ? " " + q[0].toLowerCase() : "", " ", n > 1 ? n + " links" : hosts[0] || "", n > 1 && hosts.length ? " · " + hosts.join(", ") : "");
+    out.push(bub);
+    // a tap on the command lists every link that was sent (each one opens)
+    const all = c && Array.isArray(c.l) && c.l.length > 1 && c.l.length > words.length ? c.l : words;
+    if (all.length) {
+      const list = h("div", { class: "mcl", hidden: "" }, all.map(w => { const u = /^https?:/i.test(w) ? w : "https://" + w; return h("a", { class: "lk", href: cleanUrl(u), target: "_blank", rel: "noopener noreferrer", onclick: e => e.stopPropagation() }, u.replace(/^https?:\/\//, "")); }));
+      bub.style.cursor = "pointer";
+      bub.addEventListener("click", e => { e.stopPropagation(); list.hidden = !list.hidden; });
+      out.push(list);
+    }
   }
   if (c) {
     const a = h("a", { class: "mcd", href: c.u, target: "_blank", rel: "noopener noreferrer", onclick: e => e.stopPropagation() });

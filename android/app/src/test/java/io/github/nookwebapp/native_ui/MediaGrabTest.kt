@@ -244,4 +244,11 @@ class MediaGrabTest {
         assertTrue(l.none { it.contains("example.com") || it.contains("hunter2") || it.contains("SECRET") })
         assertTrue(MediaGrab.clipboardLinks("nothing here, just words and a password").isEmpty())
     }
+
+    // three links copied with nothing between them (as a share list can paste them)
+    @Test fun clipboardLinksGlued() {
+        val clip = "https://x.com/fat_gay2/status/2132636110488568082?a=Af_z4uSLcnt0WM12Qyo&s=19https://x.com/dogssaveworld/status/2132628453195125074?a=fI5g7eCIrKUAG1a00cQ&s=19https://x.com/Cydia180/status/2132459394361438676?s=19"
+        val l = MediaGrab.clipboardLinks(clip)
+        assertEquals(3, l.size)
+    }
 }

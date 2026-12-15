@@ -89,7 +89,7 @@ object MediaGrab {
     // "/media" or "/audio" typed alone: the links are picked out of the clipboard on the phone. Nothing else of the clipboard is kept or sent: only the
     // addresses of the sites that can be saved from (YouTube, Instagram, TikTok, X, Reddit), never any other page (a reset link or an address with a secret in it is not one)
     fun clipboardLinks(text: String): List<String> =
-        commandLinks("/media " + text.take(30_000).replace(Regex("\\s+"), " "))?.filter { site(it).let { s -> s != null && s != "web" } }.orEmpty()
+        commandLinks("/media " + text.take(30_000).replace(GLUED, " ").replace(Regex("\\s+"), " "))?.filter { site(it).let { s -> s != null && s != "web" } }.orEmpty()
     // the marks a link picks up when it is pasted inside a sentence: quotes or brackets around it, a full stop or a comma after it
     // (a closing bracket stays when the link has its own opening one, as some pages do)
     private fun cleanLink(w: String): String {

@@ -234,4 +234,14 @@ class MediaGrabTest {
         assertEquals("https://pbs.twimg.com/media/c.jpg?name=orig", l[2].second.url)
         assertEquals("Ann (@ann)", l[0].first.title)
     }
+
+    // /media alone: only the links of sites that can be saved are taken from the clipboard, never other text or other pages
+    @Test fun clipboardLinks() {
+        val clip = "my password is hunter2\nhttps://x.com/ann/status/123456789?s=20 and https://youtu.be/dQw4w9WgXcQ.\n" +
+            "https://example.com/reset?token=SECRET123\nsee www.instagram.com/reel/Dg0ewDgIXi3/ ok\nhttps://x.com/ann/status/123456789"
+        val l = MediaGrab.clipboardLinks(clip)
+        assertEquals(3, l.size)
+        assertTrue(l.none { it.contains("example.com") || it.contains("hunter2") || it.contains("SECRET") })
+        assertTrue(MediaGrab.clipboardLinks("nothing here, just words and a password").isEmpty())
+    }
 }

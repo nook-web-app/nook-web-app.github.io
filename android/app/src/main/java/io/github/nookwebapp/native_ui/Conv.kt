@@ -340,7 +340,18 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             setText("")
                             app.say(if (folder == "default") (if (audio) "/audio saves in Music again" else "/media saves in the usual places") else (if (audio) "/audio saves in " else "/media saves in ") + folder)
                         }
-                        links.isEmpty() -> app.say(if (audio) "Type /audio and a link" else "Type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
+                        links.isEmpty() -> {
+                            // the command alone: the links in the clipboard are used (read here on the phone; only the links are kept, see clipboardLinks)
+                            val clip = runCatching { (app.ctx?.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.let { cl -> (0 until cl.itemCount).joinToString("\n") { cl.getItemAt(it).coerceToText(app.ctx).toString() } } }.getOrNull().orEmpty()
+                            val got = MediaGrab.clipboardLinks(clip)
+                            if (got.isEmpty()) app.say(if (audio) "No links in your clipboard. Type /audio and a link" else "No links in your clipboard. Type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
+                            else {
+                                setText("")
+                                app.say(if (got.size == 1) "Took 1 link from your clipboard" else "Took ${got.size} links from your clipboard")
+                                val cmdText = (if (audio) "/audio " else "/media " + (if (got.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + got.joinToString(" ")
+                                startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, got, audio, qtext, ""))
+                            }
+                        }
                         links.any { MediaGrab.site(it) == null } -> app.say("Use links that start with https://")
                         else -> {
                             setText("")

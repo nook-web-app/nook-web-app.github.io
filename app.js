@@ -326,7 +326,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.83";
+const APP_VERSION = "3.49.84";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1015,6 +1015,36 @@ function rich(text) {
     out.push(h("a", { class: "lk", href: clean, target: "_blank", rel: "noopener noreferrer", onclick: e => e.stopPropagation() }, shown.length > 34 ? shown.slice(0, 33) + "…" : shown));
     if (rest) out.push(rest);
   });
+  return out;
+}
+// a "/media" or "/audio" message of the phone app: the command in one small bubble (its links are named by site, not listed) and, when the app made a
+// card for the link, the card (picture, title, site, length and size). The files themselves are saved by the phone app.
+function mediaCmd(m) {
+  const t = String((m && m.text) || "").trim();
+  const c = m && m.mcard && typeof m.mcard === "object" && typeof m.mcard.u === "string" && /^https:\/\//.test(m.mcard.u) ? m.mcard : null;
+  const cmd = /^\/(media|audio)(?![\w])/i.exec(t);
+  if (!cmd && !c) return null;
+  const out = [];
+  const SITE = { x: "X", youtube: "YouTube", instagram: "Instagram", tiktok: "TikTok", reddit: "Reddit" };
+  if (!c || c.x !== 1) {
+    const words = t.replace(/(?<=[^\s=?&:%])(?=https?:\/\/)/gi, " ").split(/\s+/).slice(cmd ? 1 : 0).filter(w => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+\//i.test(w));
+    const n = c && Array.isArray(c.l) && c.l.length > 1 ? c.l.length : words.length || 1;
+    const hosts = [...new Set((c && Array.isArray(c.l) && c.l.length > 1 ? c.l : words).map(w => hostOf(/^https?:/i.test(w) ? w : "https://" + w)))].slice(0, 3);
+    const q = /^\/(4k|2k|1080p|720p)$/i.exec(t.split(/\s+/)[1] || "");
+    out.push(h("div", { class: "bub mcmd" }, h("b", {}, cmd ? cmd[0].toLowerCase() : "/media"), q ? " " + q[0].toLowerCase() : "", " ", n > 1 ? n + " links" : hosts[0] || "", n > 1 && hosts.length ? " · " + hosts.join(", ") : ""));
+  }
+  if (c) {
+    const a = h("a", { class: "mcd", href: c.u, target: "_blank", rel: "noopener noreferrer", onclick: e => e.stopPropagation() });
+    if (typeof c.i === "string" && (/^https:\/\//.test(c.i) || c.i.startsWith("data:image/jpeg;base64,"))) {
+      const im = h("img", { src: c.i, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+      im.onerror = () => im.remove();
+      a.append(im);
+    }
+    const d = Number(c.d) || 0, z = Number(c.z) || 0;
+    const bits = [SITE[c.s] || hostOf(c.u), c.k === "gif" ? "GIF" : c.k === "image" ? "Photo" : "", d ? Math.floor(d / 60) + ":" + String(d % 60).padStart(2, "0") : "", z ? fmtSize(z) : ""].filter(Boolean);
+    a.append(h("div", { class: "mcb" }, h("b", {}, String(c.t || c.a || hostOf(c.u)).slice(0, 120)), h("span", {}, (c.a ? c.a + " · " : "") + bits.join(" · ")), h("span", { class: "mch" }, "Saved with the Nook phone app")));
+    out.push(a);
+  }
   return out;
 }
 function avatar(size) {
@@ -2202,12 +2232,15 @@ function convV(c) {
   const bubble = m => {
     const row = h("div", { class: "mrow" + (m.ai ? " ai" : "") });
     if (m.ai) swipeReply(row, () => fillReply("@zenith "));
-    const url = firstUrl(m.text);
+    // a /media or /audio command (and the card the phone app made for its link) is drawn as a small command and a card, never as a long list of links with a page preview
+    const mcmd = mediaCmd(m);
+    const url = mcmd ? null : firstUrl(m.text);
     if (m.imgs && m.imgs.length) row.append(imgGrid(m.imgs, when(m)));
     if (m.rpost) { const rc = rCard(m.rpost.id, false, m.rpost.u); rc.addEventListener("click", e => { e.stopPropagation(); openSharedPost(m.rpost.id).catch(() => toast("Couldn't open that post")); }); row.append(rc); }
     if (m.zpost) { const zc = zCard(m.zpost); zc.addEventListener("click", e => { e.stopPropagation(); viewZPost(m.zpost); }); row.append(zc); }
     if (url) row.append(linkCard(url, true));
-    if (m.text) row.append(h("div", { class: "bub" }, rich(m.text)));
+    if (mcmd) mcmd.forEach(x => row.append(x));
+    else if (m.text) row.append(h("div", { class: "bub" }, rich(m.text)));
     row.append(h("div", { class: "mmeta" }, h("div", { class: "mmi" }, h("span", {}, when(m)))));
     row.addEventListener("click", () => {
       const was = row.classList.contains("open");

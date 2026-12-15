@@ -3,7 +3,7 @@ package io.github.nookwebapp.native_ui
 import android.content.Context
 import org.json.JSONArray
 
-// The links shared to Nook from other apps (Share, then Nook): kept here on the phone until "/media" or "/audio" is typed alone,
+// The links shared to "Nook link basket" from other apps (Share, then pick it in the list): kept here on the phone until "/media" or "/audio" is typed alone,
 // which downloads all of them. Only links of the sites that can be saved from (see MediaGrab.clipboardLinks) are ever kept.
 object LinkBasket {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("mdl", 0)
@@ -19,6 +19,8 @@ object LinkBasket {
         prefs(ctx).edit().putString("basket", JSONArray(all).toString()).apply()
         return all.size
     }
+
+    fun remove(ctx: Context, link: String) { prefs(ctx).edit().putString("basket", JSONArray(get(ctx).filter { it != link }).toString()).apply() }
 
     fun clear(ctx: Context) { prefs(ctx).edit().remove("basket").apply() }
 }

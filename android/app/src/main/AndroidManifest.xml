@@ -42,6 +42,10 @@
         <service android:name=".KeepService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />
         <!-- the ring screen of a call from Zenith, over the lock screen -->
+        <!-- "Nook link basket" in the share list: links to download with /media and /audio are kept quietly, then the phone goes back to the app that shared them -->
+        <activity android:name=".BasketActivity" android:label="Nook link basket" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" android:noHistory="true">
+            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+        </activity>
         <activity android:name=".IncomingCallActivity" android:exported="false" android:launchMode="singleTask" android:excludeFromRecents="true" android:taskAffinity="" android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- the card of a call, over whatever is on the screen -->
         <activity android:name=".CallCardActivity" android:exported="false" android:theme="@style/Theme.Nook.Card" android:launchMode="singleTask" android:excludeFromRecents="true" android:taskAffinity="" android:configChanges="orientation|screenSize|keyboardHidden" />

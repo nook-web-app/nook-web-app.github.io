@@ -524,6 +524,39 @@ fun BlockedScreen() {
     }
 }
 
+// the link basket: the links shared to "Nook link basket" wait here until /media or /audio is typed alone in a chat; each can be opened or taken out
+@Composable
+fun LinksScreen() {
+    val app = LocalApp.current
+    val c = LocalNook.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var links by remember { mutableStateOf(LinkBasket.get(ctx)) }
+    Page({ Bar("Link basket", { BackBtn() }) }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+            if (links.isEmpty()) item { Empty("copy", "Nothing here yet. Share an X, YouTube, Instagram, TikTok or Reddit link to \"Nook link basket\" and it waits here until you type /media or /audio in a chat.") }
+            else {
+                item { Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { T("Type /media or /audio alone in a chat to download these " + links.size + (if (links.size == 1) " link." else " links."), Fs.sm, color = c.muted) } }
+                items(links, key = { it }) { l ->
+                    Row(Modifier.fillMaxWidth().tap { runCatching { uri.openUri(l) } }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            T(MediaGrab.domain(MediaGrab.site(l) ?: "web", l), Fs.xs, color = c.muted)
+                            T(l.removePrefix("https://").substringAfter('/').ifEmpty { l }, Fs.md, maxLines = 2)
+                        }
+                        Pill("Remove", Btn.Ghost, small = true) { LinkBasket.remove(ctx, l); links = LinkBasket.get(ctx) }
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Pill("Copy all", Btn.Ghost) { app.clipboard(links.joinToString("\n")) }
+                        Pill("Clear all", Btn.Ghost) { LinkBasket.clear(ctx); links = emptyList() }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // archivedV: my archived posts, each with Unarchive
 @Composable
 fun ArchivedScreen() {

@@ -270,6 +270,10 @@ fun SettingsScreen() {
                 SRow(ic("moon", 22.dp), "Deactivate account", "Hidden until you sign back in", last = true, tile = Tiles.indigo, fi = "moon") { app.panels.add(Panel.Deactivate) }
             }
             Sec("Your data")
+            Group {
+                val waiting = app.ctx?.let { LinkBasket.get(it).size } ?: 0
+                SRow(ic("copy", 22.dp), "Link basket", if (waiting == 0) "Links shared for /media and /audio" else if (waiting == 1) "1 link waiting for /media" else "$waiting links waiting for /media", last = true, tile = Tiles.teal, fi = "download") { app.go(Route.Links) }
+            }
             Group { SRow(ic("copy", 22.dp), "Download data", "Posts, notes and media", last = true, tile = Tiles.emerald, fi = "download") { app.askBackup() } }
             Sec("Updates")
             Group {

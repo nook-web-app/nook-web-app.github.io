@@ -341,16 +341,12 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             app.say(if (folder == "default") (if (audio) "/audio saves in Music again" else "/media saves in the usual places") else (if (audio) "/audio saves in " else "/media saves in ") + folder)
                         }
                         links.isEmpty() -> {
-                            // the command alone: the links shared to Nook (the basket) and the one in the clipboard are used (the clipboard is read here on the phone;
-                            // only links of the sites that can be saved from are kept, see clipboardLinks)
-                            val clip = runCatching { (app.ctx?.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.let { cl -> (0 until cl.itemCount).joinToString("\n") { cl.getItemAt(it).coerceToText(app.ctx).toString() } } }.getOrNull().orEmpty()
-                            val basket = app.ctx?.let { LinkBasket.get(it) }.orEmpty()
-                            val got = (basket + MediaGrab.clipboardLinks(clip)).distinctBy { MediaGrab.linkKey(it) }.take(60)
-                            if (got.isEmpty()) app.say(if (audio) "No links in your basket or clipboard. Share links to Nook or type /audio and a link" else "No links in your basket or clipboard. Share links to Nook or type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
+                            // the command alone: the links shared to "Nook link basket" are downloaded (the clipboard is never read); the dots and the command show it started
+                            val got = app.ctx?.let { LinkBasket.get(it) }.orEmpty()
+                            if (got.isEmpty()) app.say(if (audio) "The link basket is empty. Share links to Nook link basket, or type /audio and a link" else "The link basket is empty. Share links to Nook link basket, or type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
                             else {
                                 setText("")
                                 app.ctx?.let { LinkBasket.clear(it) }
-                                app.say((if (got.size == 1) "Took 1 link" else "Took ${got.size} links") + (if (basket.isNotEmpty()) " (${basket.size} from your basket)" else " from your clipboard"))
                                 val cmdText = (if (audio) "/audio " else "/media " + (if (got.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + got.joinToString(" ")
                                 startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, got, audio, qtext, ""))
                             }

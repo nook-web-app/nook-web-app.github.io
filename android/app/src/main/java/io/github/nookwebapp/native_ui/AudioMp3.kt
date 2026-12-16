@@ -95,7 +95,12 @@ object AudioMp3 {
         else if (thumb.startsWith("https://")) runCatching { fetch(thumb) }.getOrNull() else null
         raw ?: return null
         return runCatching {
-            val bm = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
+            // the picture is read at a smaller size first, so a big photo does not take the memory of its full size
+            val o1 = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, o1)
+            var sample = 1
+            while (maxOf(o1.outWidth, o1.outHeight) / (sample * 2) >= 1400) sample *= 2
+            val bm = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
             val side = maxOf(bm.width, bm.height)
             val sc = if (side > 1400) android.graphics.Bitmap.createScaledBitmap(bm, bm.width * 1400 / side, bm.height * 1400 / side, true) else bm
             val o = java.io.ByteArrayOutputStream(); sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, o); o.toByteArray()

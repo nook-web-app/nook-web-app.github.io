@@ -167,8 +167,8 @@ class Online(val app: AppState) {
         val feedT0 = System.currentTimeMillis()
         val postsQ = async {
             var pq = Sb.get(Q("posts_feed").select("id, user_id, body, created_at, parent_id, media_url, media_inline, edited_at").order("created_at", false).limit(300))
-            if (!pq.ok) pq = Sb.get(Q("posts_feed").select("id, user_id, body, created_at, parent_id, media_url, media_inline").order("created_at", false).limit(300))
-            if (!pq.ok) pq = Sb.get(Q("posts").select("id, user_id, body, created_at, parent_id, media_url").order("created_at", false).limit(300))
+            if (!pq.ok && pq.error?.status != 0) pq = Sb.get(Q("posts_feed").select("id, user_id, body, created_at, parent_id, media_url, media_inline").order("created_at", false).limit(300))
+            if (!pq.ok && pq.error?.status != 0) pq = Sb.get(Q("posts").select("id, user_id, body, created_at, parent_id, media_url").order("created_at", false).limit(300))
             pq
         }
         val followsQ = async { Sb.pageAll { Q("follows").select("followee_id").eq("follower_id", me).order("followee_id") } }
@@ -628,7 +628,7 @@ class Online(val app: AppState) {
 
     // retryUnsent(): posts that could not be saved are sent again by themselves when the connection is back
     fun retryUnsent() {
-        if (uid == null) return
+        if (uid == null || !app.online) return
         s.posts.filter { p -> p.remote == null && p.mine && !p.sending && !p.noRetry && (p.text.isNotEmpty() || p.imgs.isNotEmpty()) && (p.parent == null || s.byId(p.parent)?.remote != null) }
             .take(3).forEach { pushPost(it, true) }
     }

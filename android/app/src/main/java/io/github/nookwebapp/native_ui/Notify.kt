@@ -102,7 +102,11 @@ object Notify {
         if (!r.ok) return
         val seen = seen(ctx)
         val fresh = r.rows.filter { it.optString("id") !in seen }
-        if (fresh.isEmpty()) return
+        if (fresh.isEmpty()) {
+            // everything in this window was shown before: move on, so newer ones are not hidden behind it
+            r.rows.lastOrNull()?.let { ctx.getSharedPreferences("nook", 0).edit().putLong("since", parseIso(it.optString("created_at"))).apply() }
+            return
+        }
         val actors = fresh.map { it.optString("actor_id") }.distinct()
         val accts = Sb.get(Q("accounts").select("id, username, display_name").inList("id", actors)).rows.associateBy { it.optString("id") }
         val muted = Sb.get(Q("dm_mutes").select("target_id, until_at, hidden").eq("owner_id", me)).rows.filter { m -> m.optBoolean("hidden") || m.isNull("until_at") || parseIso(m.optString("until_at")) > System.currentTimeMillis() }.map { it.optString("target_id") }.toSet()

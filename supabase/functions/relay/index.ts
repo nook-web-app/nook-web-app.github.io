@@ -78,5 +78,14 @@ Deno.serve(async (req) => {
   const h = new Headers(cors);
   for (const k of ["content-type", "content-length", "content-range", "accept-ranges"]) { const v = r.headers.get(k); if (v) h.set(k, v); }
   h.set("Cache-Control", "private, max-age=600");
-  return new Response(r.body, { status: r.status, headers: h });
+  // a response without a content-length is cut off once it passes the same cap
+  let seen = 0;
+  const capped = r.body ? r.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, ctrl) {
+      seen += chunk.length;
+      if (seen > MAX) { ctrl.error(new Error("too large")); return; }
+      ctrl.enqueue(chunk);
+    },
+  })) : null;
+  return new Response(capped, { status: r.status, headers: h });
 });

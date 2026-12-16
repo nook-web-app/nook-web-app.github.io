@@ -372,6 +372,8 @@ async function signup(email: string, password0: string, ip: string, username: st
     const g = await admin.rpc("nook_login_gate", { p_key: "s:" + ip, p_max: 20 });
     if (g.error) return json({ error: "server" }, 500);
     if (g.data) return json({ error: "locked", until: iso(g.data) }, 429);
+    // count every signup try from this place (the gate only checks), so the cap can actually fill
+    await admin.rpc("nook_login_fail", { p_key: "s:" + ip, p_max: 20 });
   }
   const nm = (name || username).slice(0, 15);
   const meta = username ? { want_username: username, want_name: nm, username, name: nm, initial: nm.slice(0, 1).toUpperCase() } : undefined;
@@ -449,7 +451,7 @@ async function proveOld(email: string, password: string, ip: string): Promise<Re
     r = await mk().auth.signInWithPassword({ email, password });
     if (!r.error && r.data.user && !(Date.parse(String(r.data.user.created_at)) < LEGACY_BEFORE)) {
       // a newer account with a plain password: it was set around Nook's rules, so that sign in is ended and counted as a wrong try
-      if (r.data.session) await admin.auth.admin.signOut(r.data.session.access_token).catch(() => {});
+      if (r.data.session) await admin.auth.admin.signOut(r.data.session.access_token, "local").catch(() => {});
       r = { data: { user: null, session: null }, error: mixedErr } as typeof r;
     }
     if (!r.error && r.data.user) {

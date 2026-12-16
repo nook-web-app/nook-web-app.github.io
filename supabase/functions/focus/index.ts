@@ -91,16 +91,20 @@ Deno.serve(async (req) => {
   if (!body || typeof body !== "object") return json({ error: "bad request" }, 400);
   const url = typeof body.url === "string" ? body.url : "";
   if (!publicHttps(url)) return json({ error: "bad url" }, 400);
-  const known = asked.get(url);
+  // the cache is kept per picture address without its query string, so changed query strings do not spend the AI again
+  let cacheKey = url;
+  try { const cu = new URL(url); cacheKey = cu.hostname.toLowerCase() + cu.pathname; } catch { /* keep the whole address */ }
+  const known = asked.get(cacheKey);
   if (known) return json(known);
   const [pic, key] = await Promise.all([fetchPic(url), geminiKey()]);
   if (!pic) { console.error("focus no picture", why); return json({ error: "no picture" }, 422); }
   if (!key) return json({ error: "no key" }, 500);
   // a daily limit for everybody together (kept in the database, like the other AI checks), so many accounts cannot use up the key
+  // fails closed: when the counter cannot be read, the AI is not called
   try {
     const { data: got, error: qe } = await admin.rpc("nook_ai_take", { p_name: "focus", p_max: 1500, p_want: 1 });
-    if (!qe && typeof got === "number" && got < 1) return json({ error: "busy" }, 429);
-  } catch { /* without the counter the call goes on */ }
+    if (qe || typeof got !== "number" || got < 1) return json({ error: "busy" }, 429);
+  } catch { return json({ error: "busy" }, 429); }
   for (const model of MODELS) {
     const call = (think: boolean) => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
       method: "POST",
@@ -116,7 +120,7 @@ Deno.serve(async (req) => {
       const xy = readXY(await r.json());
       if (!xy) return json({ error: "unreadable" }, 502);
       if (asked.size > 300) asked.clear();
-      asked.set(url, xy);
+      asked.set(cacheKey, xy);
       return json(xy);
     } catch { continue; }
   }

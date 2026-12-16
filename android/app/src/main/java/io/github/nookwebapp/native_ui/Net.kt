@@ -30,7 +30,6 @@ const val SB_URL = "https://dekvjxjwjknfydswkihy.supabase.co"
 const val SB_KEY = "sb_publishable_ElNJuivxIuEblSs6m29qcg_xIipD9FJ"
 // only the public columns of a profile are read; the moderation flags are not visible to other people
 const val ACC_COLS = "id, username, display_name, bio, avatar, banner, banner_theme, public_key, deactivated, handle_changed_at, pinned_post_id, created_at"
-const val OWNER_EMAIL = "haythamzoubi960@gmail.com"
 const val OWNER_ID = "8a5d16ec-1050-40d2-8a7d-bcb75dc75bba"
 
 // an error as PostgREST, the login server or the network gives it: code is the Postgres code ("23505") when there is one,
@@ -114,7 +113,7 @@ object Sb {
     private val refreshLock = Mutex()
 
     val user: SbUser? get() = session?.user
-    fun isOwner() = session?.user?.let { it.id == OWNER_ID || it.email == OWNER_EMAIL } == true
+    fun isOwner() = session?.user?.let { it.id == OWNER_ID } == true
 
     // ---- the login ----
 
@@ -244,6 +243,7 @@ object Sb {
                 return@withContext exec(true, build)
             }
             got
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             // after a long time away the pooled connections are dead: they are dropped and a read is tried once more
             if (!retried && e is java.io.IOException) {
@@ -358,6 +358,7 @@ object Sb {
                 val j = runCatching { JSONObject(res.body?.string() ?: "") }.getOrNull() ?: JSONObject()
                 Fn(res.isSuccessful, res.code, j)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) { Fn(false, 0, JSONObject().put("error", "network")) }
     }
 
@@ -374,6 +375,7 @@ object Sb {
                 while (!src.exhausted()) { val ln = src.readUtf8Line() ?: break; all.append(ln).append('\n'); onLine(ln) }
                 res.code to all.toString()
             }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) { 0 to "" }
     }
 

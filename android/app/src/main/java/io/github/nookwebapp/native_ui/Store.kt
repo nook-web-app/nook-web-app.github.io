@@ -263,9 +263,10 @@ class Store(private val dir: File?) {
     fun save() {
         val d = dir ?: return
         val txt = toJson().toString()
-        val tmp = File(d, "state.json.tmp")
+        // its own temp name: AppState.writeState uses state.json.tmp on another thread
+        val tmp = File(d, "state.save.tmp")
         tmp.writeText(txt)
-        tmp.renameTo(File(d, "state.json"))
+        if (!tmp.renameTo(File(d, "state.json"))) tmp.delete()
     }
 
     fun toJson(): JSONObject {
@@ -308,6 +309,8 @@ class Store(private val dir: File?) {
         mediaDir?.listFiles()?.forEach { it.delete() }
         // the decrypted copies of chat photos and the exports made for sharing go too
         Photos.cacheDir?.let { listOf("dm", "share").forEach { d -> runCatching { File(it, d).deleteRecursively() } } }
+        // the plain copies kept from before (a backup of the last good state, a copy of an unreadable one) go too
+        dir?.let { d -> listOf("state.json.bak", "state.json.bad").forEach { n -> runCatching { File(d, n).delete() } } }
         save()
     }
 

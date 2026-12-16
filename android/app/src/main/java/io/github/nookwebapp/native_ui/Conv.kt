@@ -80,7 +80,7 @@ private fun ConvScreenBody(id: String) {
         }
     }
     // his chat: what he wrote while the phone did not get the push is asked for (when the chat opens, then every little while)
-    LaunchedEffect(chat.id) { if (isZ) while (true) { runCatching { app.on.zenPullTexts() }; kotlinx.coroutines.delay(20_000) } }
+    LaunchedEffect(chat.id) { if (isZ) while (true) { if (!app.foreground) snapshotFlow { app.foreground }.first { it }; runCatching { app.on.zenPullTexts() }; kotlinx.coroutines.delay(20_000) } }
     // the token of a call is asked for ahead of time, so the call starts without that wait
     LaunchedEffect(chat.id) { if (zOn()) runCatching { CallWarm.prefetch() } }
     var open by remember { mutableStateOf<String?>(null) }

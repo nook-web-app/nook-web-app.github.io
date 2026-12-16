@@ -66,7 +66,8 @@ async function sendFcm(tokens: { token: string }[], data: Record<string, string>
         body: JSON.stringify({ message: { token: t.token, data, android: { priority: "HIGH", ttl } } }),
       });
       if (r.ok) sent++;
-      else if (r.status === 404 || r.status === 400) { const j = await r.json().catch(() => ({})); const st = JSON.stringify(j); if (/UNREGISTERED|INVALID_ARGUMENT|NOT_FOUND/.test(st)) dead.push(t.token); }
+      // only a token FCM says is gone is removed (a bad payload also answers 400, and must not unregister every device)
+      else if (r.status === 404) { const j = await r.json().catch(() => ({})); if (/UNREGISTERED/.test(JSON.stringify(j))) dead.push(t.token); }
     } catch (_e) { /* the next notification tries again */ }
   }));
   return { sent, dead };

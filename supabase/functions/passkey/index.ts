@@ -123,10 +123,10 @@ Deno.serve(async (req) => {
       // (the marker and the link are made at the same time; the session is only made after both)
       // the one-time link below is only turned into a login when Nook asked for it just now (nook_token_hook)
       await admin.rpc("nook_session_ticket", { p_user: pk.user_id, p_kind: "otp", p_secs: 120 });
-      const [, link] = await Promise.all([
-        admin.auth.admin.updateUserById(pk.user_id, { app_metadata: { ...(u.user.app_metadata || {}), pk_at: Math.floor(Date.now() / 1000) } }).catch(() => {}),
-        admin.auth.admin.generateLink({ type: "magiclink", email: u.user.email }),
-      ]);
+      // the marker is written first: without it the session would look like a reset link (signin recovering())
+      const pkw = await admin.auth.admin.updateUserById(pk.user_id, { app_metadata: { ...(u.user.app_metadata || {}), pk_at: Math.floor(Date.now() / 1000) } });
+      if (pkw.error) { console.error("pk_at", pkw.error.message); return json({ error: "server" }, 500); }
+      const link = await admin.auth.admin.generateLink({ type: "magiclink", email: u.user.email });
       const hashed = link.data && link.data.properties ? link.data.properties.hashed_token : "";
       if (link.error || !hashed) { console.error("link", link.error ? link.error.message : "no token"); return json({ error: "server" }, 500); }
       // the newer name for a magic link is "email"; the old one is tried when it is refused

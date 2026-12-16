@@ -122,7 +122,7 @@ async function takeHashLogin() {
 }
 let sbUser = null;
 // the owner is told by the account, not only the email: the server keeps it by id too, so changing the email keeps the rights
-function isOwner() { return !!sbUser && (sbUser.id === "8a5d16ec-1050-40d2-8a7d-bcb75dc75bba" || sbUser.email === "haythamzoubi960@gmail.com"); }
+function isOwner() { return !!sbUser && sbUser.id === "8a5d16ec-1050-40d2-8a7d-bcb75dc75bba"; }
 const NS = "http://www.w3.org/2000/svg";
 const topEl = document.getElementById("top");
 const main = document.getElementById("main");
@@ -133,6 +133,8 @@ const fabs = document.getElementById("fabs");
 let fresh = null;
 let bump = null;
 let convRO = null;
+// touch and wheel listeners of the open chat on the shared main element: removed when the next chat opens
+let convTouchAbort = null;
 const toastEl = document.getElementById("toast");
 
 const P = {
@@ -326,7 +328,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.86";
+const APP_VERSION = "3.49.87";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -1779,7 +1781,7 @@ function acts(p, big, nc) {
 }
 const refresh = (p, big) => { if (big) render(); else refreshActs(p); };
 function refreshActs(p) {
-  document.querySelectorAll('.acts[data-pid="' + p.id + '"]').forEach(el => el.replaceWith(acts(p, el.classList.contains("big"), el.dataset.nc === "1")));
+  document.querySelectorAll('.acts[data-pid="' + CSS.escape(p.id) + '"]').forEach(el => el.replaceWith(acts(p, el.classList.contains("big"), el.dataset.nc === "1")));
   bump = null;
 }
 function postCard(p, o) {
@@ -2176,7 +2178,7 @@ function chatV() {
       if (!cv.last) return;
       openText(cv.other, cv.last.body, true).then(zUn).then(b => {
         if (seq !== paintSeq) return;
-        const sub = dmBox.querySelector('[data-uid="' + cv.other + '"] .sub');
+        const sub = dmBox.querySelector('[data-uid="' + CSS.escape(cv.other) + '"] .sub');
         if (sub && !sub.classList.contains("tp")) sub.textContent = dmGist(b, cv.last.media, cv.last.sender_id === sbUser.id);
       }).catch(() => {});
     });
@@ -2196,11 +2198,13 @@ function chatV() {
       refreshBadge();
       if (!dmBox.isConnected) return;
       const next = JSON.stringify(convos);
-      if (next !== sig) { sig = next; cacheWrite("inbox:" + sbUser.id, convos); paintInbox(convos); }
+      if (next !== sig) { sig = next; quietPolls = 0; cacheWrite("inbox:" + sbUser.id, convos); paintInbox(convos); }
+      else quietPolls++;
     }, () => { if (!hit && dmBox.isConnected) { dmBox.textContent = ""; inboxN = 0; showEmpty(); } });
     refreshChat = pull;
-    let busy = false, polledAt = Date.now();
-    const iv = setInterval(() => { if (!document.hidden && !busy && Date.now() - polledAt >= pollGap() - 500) { polledAt = Date.now(); busy = true; Promise.resolve(pull()).finally(() => { busy = false; }); } }, 5000);
+    let busy = false, polledAt = Date.now(), quietPolls = 0;
+    // an inbox that stayed the same for a while is asked for less often (every 3rd, then every 6th slot)
+    const iv = setInterval(() => { if (!document.hidden && !busy && Date.now() - polledAt >= pollGap() * (quietPolls > 12 ? 6 : quietPolls > 4 ? 3 : 1) - 500) { polledAt = Date.now(); busy = true; Promise.resolve(pull()).finally(() => { busy = false; }); } }, 5000);
     pageStop = () => clearInterval(iv);
     pull();
   }
@@ -2335,7 +2339,9 @@ function convV(c) {
   // while the chat is opening it is held at its newest message, whatever the layout does underneath, until the person scrolls it themselves
   const born = Date.now();
   let touched = false;
-  ["touchstart", "wheel"].forEach(ev => main.addEventListener(ev, () => { touched = true; }, { passive: true }));
+  if (convTouchAbort) convTouchAbort.abort();
+  convTouchAbort = new AbortController();
+  ["touchstart", "wheel"].forEach(ev => main.addEventListener(ev, () => { touched = true; }, { passive: true, signal: convTouchAbort.signal }));
   const opening = () => !touched && Date.now() - born < 2500;
   main.scrollTop = main.scrollHeight;
   main.onscroll = () => { stick = opening() || main.scrollHeight - main.scrollTop - main.clientHeight < 120; };
@@ -2640,7 +2646,7 @@ async function zFetch(body) {
   const tok = data && data.session ? data.session.access_token : null;
   return fetch(fnUrl("zenith"), { method: "POST", headers: { "content-type": "application/json", apikey: SB_KEY, ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) , signal: AbortSignal.timeout ? AbortSignal.timeout(body.stream ? 90000 : 25000) : undefined });
 }
-const zNow = s => s + " Never use line breaks. Write everything as one paragraph. Current local time: " + new Date().toLocaleString([], { dateStyle: "full", timeStyle: "short" }) + ". Only use it when the time or date is really needed, never bring it up on your own. The user's time zone is " + Intl.DateTimeFormat().resolvedOptions().timeZone + ", which tells you roughly where they live: use it when a place name could mean several places, and never bring it up on your own.";
+const zNow = s => s + " Never use line breaks. Write everything as one paragraph.";
 async function zStream(history, onText) {
   const r = await zFetch({ system: zNow(ZSYS), history, stream: true });
   if (!r.ok) throw new Error(await r.text());
@@ -2739,7 +2745,7 @@ const ZEN_SVG = '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><
 let zenAvTpl = null;
 function zenAv(size) {
   const a = h("div", { class: "av zenav" });
-  if (S && S.zen && (S.zen.pfp || S.zen.sAvatar)) { const im = h("img", { alt: "", decoding: "async" }); im.src = S.zen.pfp || S.zen.sAvatar; a.append(im); }
+  if (S && S.zen && ownMedia(S.zen.pfp || S.zen.sAvatar)) { const im = h("img", { alt: "", decoding: "async" }); im.src = S.zen.pfp || S.zen.sAvatar; a.append(im); }
   else {
     if (!zenAvTpl) { zenAvTpl = document.createElement("div"); zenAvTpl.innerHTML = ZEN_SVG; }
     zenAvTpl.childNodes.forEach(n => a.append(n.cloneNode(true)));
@@ -2845,7 +2851,7 @@ function zenDocs() {
   const out = new Map();
   out.set("state:main", { z: S.zen });
   // the instructions for his own posts go along, so the server writes in the same voice while the app is closed
-  out.set("state:prompt", { post: ZSYS_POST_PUB, reply: ZSYS_REPLY_PUB, tz: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "Asia/Muscat" });
+  out.set("state:prompt", { post: ZSYS_POST_PUB, reply: ZSYS_REPLY_PUB });
   S.posts.forEach(p => {
     if (p.ai) { const rest = Object.assign({}, p); delete rest.imgs; out.set("post:" + p.id, rest); }
     else if (p.zenReplied || p.zenAnswered || p.zenLikeChecked || p.zenLike) out.set("flag:" + (p.remote || p.id), { local: p.id, remote: p.remote || null, zenReplied: !!p.zenReplied, zenAnswered: !!p.zenAnswered, zenLikeChecked: !!p.zenLikeChecked, zenLike: !!p.zenLike });
@@ -3085,7 +3091,7 @@ async function zenStart() {
   sb.from("accounts").select("id, avatar").eq("username", "zenith").maybeSingle().then(({ data }) => {
     if (!data) return;
     // the picture he picked himself (on his public account) shows everywhere he is shown
-    if ((data.avatar || null) !== (S.zen.sAvatar || null)) { S.zen.sAvatar = data.avatar || null; persist(); document.querySelectorAll(".zenav").forEach(n => { if (!n.querySelector("img") && S.zen.sAvatar) { const im = h("img", { alt: "", decoding: "async" }); im.src = S.zen.sAvatar; n.textContent = ""; n.append(im); } }); }
+    if ((data.avatar || null) !== (S.zen.sAvatar || null)) { S.zen.sAvatar = data.avatar || null; persist(); document.querySelectorAll(".zenav").forEach(n => { if (!n.querySelector("img") && ownMedia(S.zen.sAvatar)) { const im = h("img", { alt: "", decoding: "async" }); im.src = S.zen.sAvatar; n.textContent = ""; n.append(im); } }); }
     // his public picture is empty while this browser still has it: it goes up again
     if (data.id === S.zen.id) { if (!data.avatar && S.zen.pfp && S.zen.pfpPushed !== -1) { S.zen.pfpPushed = -1; persist(); zenPushProfile(); } return; }
     S.zen.id = data.id; S.zen.pfpPushed = -1; persist();
@@ -3120,7 +3126,7 @@ function zenEdit() {
     bn.querySelectorAll(":scope > img.pic").forEach(i => i.remove());
     if (bnVal === "avatar" && (bnr || pfp)) bn.prepend(mkImg(bnr || pfp, "pic blur")); else if (bnr) bn.prepend(picImg(bnr));
     av.textContent = "";
-    if (pfp) { const im = h("img", { alt: "", decoding: "async" }); im.src = pfp; av.append(im); } else av.innerHTML = ZEN_SVG;
+    if (pfp && ownMedia(pfp)) { const im = h("img", { alt: "", decoding: "async" }); im.src = pfp; av.append(im); } else av.innerHTML = ZEN_SVG;
   };
   const picker = (label, size, opts, set, has, remove, removeLabel) => {
     const inp = h("input", { type: "file", accept: "image/*", class: "vh", "aria-label": label });
@@ -4814,14 +4820,14 @@ function editProfile() {
             if (small === undefined) { toast("Couldn't upload your profile photo"); return; }
             const oldAv = await oldFileOf(uid0, "avatar");
             if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your photo, try again"); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
-          });
+          }).catch(() => toast("Couldn't upload your profile photo"));
           const src = pr.banner;
           if (src === was.banner && pr.bnSynced === src) { /* unchanged and already saved */ } else bannerUrl(src).then(async url => {
             if (url === undefined) { toast("Couldn't upload your banner"); return; }
             const oldBn = await oldFileOf(uid0, "banner");
             sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your banner, try again"); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
             if (url && pr.banner === src && url !== src) { pr.banner = url; persist(); }
-          });
+          }).catch(() => toast("Couldn't upload your banner"));
         }
         persist(); close(); render(); toast("Profile saved");
         if (sbUser) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: pr.avatar }).catch(() => {});
@@ -5215,7 +5221,7 @@ function authenticatorSetup() {
         stage = "code";
         m.act.textContent = "Turn on";
         box.append(
-          h("a", { class: "pri sbtn big", href: r.body.uri }, "Add Nook to the app"),
+          /^otpauth:/i.test(String(r.body.uri || "")) ? h("a", { class: "pri sbtn big", href: r.body.uri }, "Add Nook to the app") : document.createDocumentFragment(),
           h("p", { class: "note" }, "If that does not open the app, add it by hand with this key. Tap the key to copy it."),
           h("button", { class: "keybox", type: "button", onclick: () => copy(r.body.secret) }, r.body.secret));
         m.act.disabled = false;
@@ -5721,7 +5727,7 @@ function newAccountModal() {
         linkSavedAccounts(id, sr.body.session.access_token).catch(() => {});
         close();
         // the key is made again the first time this account is opened, so this is only a heads up
-        toast(keyFail ? "Account created" : "Account created");
+        toast(keyFail ? "Account created, but its message key was not saved" : "Account created");
         setTimeout(openAccounts, 350);
       } catch (x) { say("Something went wrong. Try again"); } finally { go1.disabled = false; }
   };
@@ -5817,7 +5823,7 @@ async function refreshAcctEntries(list) {
     if (a.username !== r.username || a.name !== name || (a.avatar || null) !== av) { a.username = r.username; a.name = name; a.avatar = av; changed = true; }
   });
   // written onto the list as it is now, so a login that rotated while this ran is not put back
-  if (changed) await acctPut("list", (await acctList()).map(x => { const a = list.find(y => y.id === x.id); return a ? Object.assign({}, x, { username: a.username, name: a.name, avatar: a.avatar }) : x; }));
+  if (changed) await withList(async () => acctPut("list", (await acctList()).map(x => { const a = list.find(y => y.id === x.id); return a ? Object.assign({}, x, { username: a.username, name: a.name, avatar: a.avatar }) : x; })));
   return list;
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -6138,7 +6144,7 @@ function authV() {
         }
         // the saved data on this phone may belong to someone else: the check at start-up clears it, so nothing is copied into the new account here
         sbUser = data.user;
-        await loginBackup(p);
+        await Promise.race([loginBackup(p).catch(() => {}), wait(10000)]);
         await new Promise(r => setTimeout(r, 400));
       } else {
         const r = await withCode("signin", { email: e, password: p });
@@ -6283,7 +6289,7 @@ function cachedAccounts(ids) {
     return out;
   });
   // anything we have seen before shows at once, old ones are refreshed in the background
-  if (stale.length) pull(stale).catch(() => {});
+  for (let i = 0; i < stale.length; i += 80) pull(stale.slice(i, i + 80)).catch(() => {});
   if (!miss.length) return Promise.resolve(out);
   return Promise.all(Array.from({ length: Math.ceil(miss.length / 80) }, (_, i) => pull(miss.slice(i * 80, i * 80 + 80)))).then(() => out);
 }
@@ -7298,9 +7304,12 @@ function loadRPost(id, hint) {
       const a = m.get(data.user_id) || {};
       const d = { text: String(data.body || ""), t: Date.parse(data.created_at), imgs: parseMedia(data.media_url).slice(0, 4), name: a.display_name || a.username || "user", handle: a.username || "user", avatar: a.avatar || null };
       rpData.set(id, d);
+      // a cap on what is kept: the oldest shared posts are let go first
+      if (rpData.size > 200) rpData.delete(rpData.keys().next().value);
       return d;
     })();
     rpCache.set(id, p);
+    if (rpCache.size > 200) rpCache.delete(rpCache.keys().next().value);
     p.catch(() => rpCache.delete(id));
   }
   return rpCache.get(id);
@@ -7456,7 +7465,7 @@ function loadEncMedia(md, otherId) {
     e2eEnc.set(md.url, p);
     p.catch(() => e2eEnc.delete(md.url));
     // oldest decrypted pictures are let go after a delay, so memory does not grow with every chat photo seen
-    if (e2eEnc.size > 300) { const first = e2eEnc.keys().next().value; const gone = e2eEnc.get(first); e2eEnc.delete(first); setTimeout(() => gone.then(u => { if (u) URL.revokeObjectURL(u); }, () => {}), 60000); }
+    if (e2eEnc.size > 100) { const first = e2eEnc.keys().next().value; const gone = e2eEnc.get(first); e2eEnc.delete(first); setTimeout(() => gone.then(u => { if (u) URL.revokeObjectURL(u); }, () => {}), 60000); }
   }
   return e2eEnc.get(md.url);
 }
@@ -8137,7 +8146,10 @@ function dmV(c) {
   };
   let pulling = false;
   let polledAt = 0;
-  const poll = setInterval(() => {
+  // a chained timeout: the next check waits pollGap() (15 s while the live connection is up, else 5 s), instead of a 5 s interval that mostly does nothing
+  let pollT = 0;
+  const poll = () => {
+    pollT = setTimeout(poll, pollGap());
     if (busy || pulling || document.hidden || !liveDm || liveDm.id !== c.id) return;
     if (Date.now() - polledAt < pollGap() - 500) return;
     polledAt = Date.now();
@@ -8145,7 +8157,8 @@ function dmV(c) {
     const small = fullAt && Date.now() - fullAt < 30000;
     (small ? pullNew().catch(() => pull()) : pull()).catch(() => {}).finally(() => { pulling = false; });
     if (Date.now() - statusAt > 60000) refreshStatus();
-  }, 5000);
+  };
+  pollT = setTimeout(poll, pollGap());
   const onVis = () => { if (document.visibilityState === "visible" && liveDm && liveDm.id === c.id) { pull().catch(() => {}); if (Date.now() - statusAt > 10000) refreshStatus(); } };
   document.addEventListener("visibilitychange", onVis);
   liveDm = {
@@ -8159,7 +8172,7 @@ function dmV(c) {
       if (el) foldAway(el, after); else after();
     },
     typing,
-    stop: () => { clearInterval(poll); document.removeEventListener("visibilitychange", onVis); if (dmRo) dmRo.disconnect(); if (mainRo) mainRo.disconnect(); dmAc.abort(); cancelAnimationFrame(tRaf); sendTyping(c.id, false); }
+    stop: () => { clearTimeout(pollT); document.removeEventListener("visibilitychange", onVis); if (dmRo) dmRo.disconnect(); if (mainRo) mainRo.disconnect(); dmAc.abort(); cancelAnimationFrame(tRaf); sendTyping(c.id, false); }
   };
   main.style.cssText = "display:flex;flex-direction:column";
   list.append(tEl);
@@ -8694,7 +8707,7 @@ async function maybeInstallPrompt() {
 }
 let rtBackoff = 2000, rtTimer = null;
 // deleted DMs arrive on a private channel only the two people in the chat can listen to; if it cannot be opened it is tried again later, with no unfiltered fallback
-let delChan = null, delFallback = null, delErrN = 0;
+let delChan = null, delFallback = null, delErrN = 0, delRetryT = 0;
 function startDelChan() {
   if (!sbUser) return;
   if (delChan) { try { sb.removeChannel(delChan); } catch (e) {} delChan = null; }
@@ -8711,14 +8724,16 @@ function startDelChan() {
       if (st === "CHANNEL_ERROR" || st === "TIMED_OUT") {
         delErrN++;
         // the private channel is tried again later in case it was only a passing failure
-        setTimeout(() => { if (delChan === ch && delErrN > 0 && sbUser && sbUser.id === me) startDelChan(); }, Math.min(300000, 15000 * delErrN * delErrN));
+        // one retry timer at a time: a new error replaces the one that was waiting
+        clearTimeout(delRetryT);
+        delRetryT = setTimeout(() => { delRetryT = 0; if (delChan === ch && delErrN > 0 && sbUser && sbUser.id === me) startDelChan(); }, Math.min(300000, 15000 * delErrN * delErrN));
       }
     });
   delChan = ch;
 }
 function stopDelChan() {
   [delChan, delFallback].forEach(c => { if (c) { try { sb.removeChannel(c); } catch (e) {} } });
-  delChan = delFallback = null; delErrN = 0;
+  delChan = delFallback = null; delErrN = 0; clearTimeout(delRetryT); delRetryT = 0;
 }
 // [E4] the chat list and the open chat poll every 5 s as a safety net; with the live connection up that is stretched to every 15 s
 // (a new message still shows at once through the connection; a dropped connection brings the 5 s polls back)
@@ -8819,7 +8834,7 @@ const shieldKey = e => {
   const k = (e.key || "").toLowerCase();
   if (k === "printscreen" || k === "snapshot" || (e.metaKey && e.shiftKey && /^[345s]$/.test(k)) || (e.metaKey && e.shiftKey && /^[345]$/.test(e.code ? e.code.slice(-1) : "")) || (e.ctrlKey && k === "p")) {
     shieldFlash(2500);
-    if (k === "printscreen") try { navigator.clipboard.writeText(" "); } catch (x) {}
+    if (k === "printscreen") try { navigator.clipboard.writeText(" ").catch(() => {}); } catch (x) {}
   }
 };
 window.addEventListener("keydown", shieldKey, true);
@@ -9644,7 +9659,12 @@ if (window.visualViewport) {
   // and a pull that nobody finishes is dropped after a moment
   let lastMove = 0;
   main.addEventListener("touchmove", () => { lastMove = Date.now(); }, { passive: true });
-  setInterval(() => { if (live && !busy && Date.now() - lastMove > 2500) end(); }, 1000);
+  // the check runs only while a finger is on the page (started by touchstart, stopped when the finger lifts), not all the time
+  let idleIv = 0;
+  const idleStop = () => { clearInterval(idleIv); idleIv = 0; };
+  main.addEventListener("touchstart", () => { idleStop(); idleIv = setInterval(() => { if (live && !busy && Date.now() - lastMove > 2500) end(); }, 1000); }, { passive: true });
+  document.addEventListener("touchend", idleStop, true);
+  document.addEventListener("touchcancel", idleStop, true);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && live && !busy) cancel(); });
 })();
 window.addEventListener("pagehide", flush);

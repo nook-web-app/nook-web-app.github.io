@@ -145,8 +145,8 @@ const granted: Record<string, number> = {};
 async function takeCall(model: string): Promise<void> {
   if ((granted[model] || 0) > 0) { granted[model]--; return; }
   const { data, error } = await admin.rpc("nook_ai_take", { p_name: "mod:" + model, p_max: CAP_12H, p_want: 5 });
-  // the function is not installed yet (or the database did not answer): checks go on without the limit instead of stopping
-  if (error) return;
+  // the counter cannot be read: this model rests for a while instead of running without the limit
+  if (error) { busyUntil[model] = Date.now() + REST_MS; throw FULL; }
   const n = typeof data === "number" ? data : 0;
   if (n <= 0) { busyUntil[model] = Date.now() + 600000; throw FULL; }
   granted[model] = (granted[model] || 0) + n - 1;
@@ -376,8 +376,12 @@ async function profileParts(value: string): Promise<unknown[] | "big" | null> {
   const d = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,(.+)$/.exec(value);
   if (!d) return partsFor(value);
   if (d[2].length > 16_000_000) return "big";
-  if (d[1] === "image/gif") return (await gifFrames(new Uint8Array(await (await fetch("data:image/gif;base64," + d[2])).arrayBuffer()))).map((f) => ({ inline_data: { mime_type: "image/png", data: b64(f) } }));
-  return [{ inline_data: { mime_type: d[1] === "image/jpg" ? "image/jpeg" : d[1], data: d[2] } }];
+  // the declared type is not trusted: the bytes are sniffed, and every gif goes through its frames
+  const bytes = Uint8Array.from(atob(d[2]), (c) => c.charCodeAt(0));
+  const kind = sniff(bytes);
+  if (kind === "gif") return (await gifFrames(bytes)).map((f) => ({ inline_data: { mime_type: "image/png", data: b64(f) } }));
+  if (!kind) return null;
+  return bytes.length > MAX_IMG ? "big" : [{ inline_data: { mime_type: MIME_OF[kind], data: b64(bytes) } }];
 }
 
 // an update that only applies while a column still holds the value that was checked

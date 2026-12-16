@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   if (typeof body.email !== "string" || typeof body.password !== "string") return json({ error: "Enter your email and password" }, 400);
 
   const mixed = await pepper(admin, body.password);
-  const { data: chk, error: le } = await admin.rpc("nook_ban_check", { p_email: body.email, p_password: mixed, p_alt: body.password });
+  const { data: chk, error: le } = await admin.rpc("nook_ban_check", { p_email: body.email.trim().toLowerCase(), p_password: mixed, p_alt: body.password });
   if (le) return json({ error: "Something went wrong. Try again later." }, 500);
   const res = Array.isArray(chk) ? chk[0] : chk;
   if (res && res.locked_until) return json({ error: "locked", until: new Date(res.locked_until).toISOString() }, 429);

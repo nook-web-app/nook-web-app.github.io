@@ -3,7 +3,7 @@
 alter table public.posts add column if not exists archived_at timestamptz;
 grant update (archived_at) on public.posts to authenticated;
 drop policy "anyone can read posts" on public.posts;
-create policy "anyone can read posts" on public.posts for select using (
+create policy "anyone can read posts" on public.posts for select to authenticated using (
   (user_id = (select auth.uid()))
   or (archived_at is null and mod_status = 'safe'
       and not exists (select 1 from public.accounts a where a.id = posts.user_id and a.deactivated)

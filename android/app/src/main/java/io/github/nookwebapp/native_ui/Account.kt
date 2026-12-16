@@ -173,7 +173,7 @@ fun Online.showBanned(email: String?) {
         me = null
         s.wipe()
         // the saved copy of the account, its login entry and the cached copies of its profile and inbox go too
-        if (id != null) { forgetAccount(id); Cache.drop { it.contains(id) } }
+        if (id != null) { forgetAccount(id); Cache.drop { it.contains(id) || Regex("^(follows|fl|ids|nicks|clears|inbox|fc|rpt|ui|thread):").containsMatchIn(it) } }
         app.root(Route.Banned)
     }
 }
@@ -358,6 +358,7 @@ suspend fun Online.enterAccount(e: SavedAcct): String {
         s.localUid = e.id; s.signedIn = true; app.persist()
         restart()
         return ""
+    } catch (x: kotlinx.coroutines.CancellationException) { throw x
     } catch (x: Exception) { return "offline" } finally { switching = false }
 }
 

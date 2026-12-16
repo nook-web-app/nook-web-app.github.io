@@ -240,6 +240,8 @@ Deno.serve(async (req) => {
       const probe = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
       const pr = await probe.auth.signInWithPassword({ email: user.email, password: await pepper(admin, pw) });
       if (pr.error || !pr.data.session) { await admin.rpc("nook_login_fail", { p_key: pk, p_max: 5 }); return json({ error: "That password is wrong." }, 400); }
+      // the probe login is only a password check: its session is ended at once
+      await admin.auth.admin.signOut(pr.data.session.access_token, "local").catch(() => {});
       await admin.rpc("nook_login_ok", { p_key: pk });
     }
     const secret = b32encode(crypto.getRandomValues(new Uint8Array(20)));

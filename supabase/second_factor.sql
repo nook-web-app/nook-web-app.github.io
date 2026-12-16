@@ -3,17 +3,36 @@
 -- The email code is the login server's reauthentication code (GET /auth/v1/reauthenticate, sent with the "Reauthentication" template);
 -- the login server keeps only sha224(email || code), which is checked here and then used up.
 
+-- 5 wrong codes inside 15 minutes lock the check for that account (audit_fixes_9.sql)
+create table if not exists public.nook_code_fails (
+  user_id uuid primary key,
+  fails int not null default 0,
+  since timestamptz not null default now()
+);
+alter table public.nook_code_fails enable row level security;
+revoke all on public.nook_code_fails from anon, authenticated, public;
+
 create or replace function public.nook_code_check(p_user uuid, p_code text) returns text
 language plpgsql security definer set search_path = auth, public as $$
 declare u record;
 begin
   if p_code is null or p_code !~ '^[0-9]{6,10}$' then return 'wrong'; end if;
+  if exists (select 1 from public.nook_code_fails f where f.user_id = p_user and f.since > now() - interval '15 minutes' and f.fails >= 5) then
+    return 'wrong';
+  end if;
   select email, reauthentication_token, reauthentication_sent_at into u from auth.users where id = p_user;
   if not found or coalesce(u.reauthentication_token, '') = '' then return 'none'; end if;
   if u.reauthentication_sent_at is null or u.reauthentication_sent_at < now() - interval '15 minutes' then return 'expired'; end if;
-  if u.reauthentication_token <> encode(sha224(convert_to(coalesce(u.email, '') || p_code, 'UTF8')), 'hex') then return 'wrong'; end if;
+  if u.reauthentication_token <> encode(sha224(convert_to(coalesce(u.email, '') || p_code, 'UTF8')), 'hex') then
+    insert into public.nook_code_fails as f (user_id, fails, since) values (p_user, 1, now())
+    on conflict (user_id) do update set
+      fails = case when f.since > now() - interval '15 minutes' then f.fails + 1 else 1 end,
+      since = case when f.since > now() - interval '15 minutes' then f.since else now() end;
+    return 'wrong';
+  end if;
   update auth.users set reauthentication_token = '' where id = p_user;
   delete from auth.one_time_tokens where user_id = p_user and token_type = 'reauthentication_token';
+  delete from public.nook_code_fails where user_id = p_user;
   return 'ok';
 end $$;
 revoke execute on function public.nook_code_check(uuid, text) from public, anon, authenticated;

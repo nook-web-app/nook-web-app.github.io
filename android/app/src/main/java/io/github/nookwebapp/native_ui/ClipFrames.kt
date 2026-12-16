@@ -36,13 +36,15 @@ object ClipFrames {
             val total = (tr.totalFrames / step).coerceAtLeast(1)
             val budget = budget()
             var read = 0
+            var rgbPic: Picture? = null
             while (frames.size < maxFrames && read < maxFrames * step) {
                 val meta = grab.nativeFrameWithMetadata ?: break
                 read++
                 val pic = meta.picture ?: break
                 // a clip faster than a gif shows: only the pictures on the gif's own beat are kept (by their time, so the order does not matter)
                 if (step > 1 && native > 0 && Math.round(meta.timestamp * native) % step != 0L) continue
-                val rgb = Picture.create(pic.width, pic.height, ColorSpace.RGB)
+                // one picture is made once and reused for every frame of the same size
+                val rgb = rgbPic?.takeIf { it.width == pic.width && it.height == pic.height } ?: Picture.create(pic.width, pic.height, ColorSpace.RGB).also { rgbPic = it }
                 ColorUtil.getTransform(pic.color, ColorSpace.RGB).transform(pic, rgb)
                 val sw = pic.width; val sh = pic.height
                 val fit = if (w == 0) minOf(1.0, Math.sqrt(budget / (total.toDouble() * pic.croppedWidth * pic.croppedHeight))) else 1.0

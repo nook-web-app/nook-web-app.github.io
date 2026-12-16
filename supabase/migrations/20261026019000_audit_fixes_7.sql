@@ -48,7 +48,7 @@ begin
       language sql stable security definer set search_path = public, extensions as
       $b$ select public.nook_hmac_hex(public.nook_email_key_old(p_email)) $b$ $f$;
     revoke all on function public.nook_email_key(text) from public, anon;
-    grant execute on function public.nook_email_key(text) to authenticated, service_role;
+    grant execute on function public.nook_email_key(text) to service_role;
   end if;
 
   -- the age lock functions hash the same way: patch the live bodies so nothing else in them changes

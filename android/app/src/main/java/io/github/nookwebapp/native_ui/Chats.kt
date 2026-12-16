@@ -2,6 +2,7 @@ package io.github.nookwebapp.native_ui
 
 import androidx.compose.foundation.gestures.animateScrollBy
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.zIndex
@@ -83,9 +84,9 @@ fun ChatsScreen() {
                 // the newest chats are downloaded in the background, so tapping one shows its messages right away
                 if (first) c.take(3).forEach { cv -> app.scope.launch { runCatching { val k = "thread:" + on.uid + ":" + cv.other; if ((Cache.fresh(k, 60_000)) == null) Cache.write(k, JSONArray(on.dmThread(cv.other).takeLast(100))); on.sharedKey(cv.other) } } }
                 first = false
-            } catch (e: Exception) { if (dm.inbox == null) { dm.inbox = emptyList(); inboxFailed = true } }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (dm.inbox == null) { dm.inbox = emptyList(); inboxFailed = true } }
             delay(if (dm.rtOk) 15_000 else 5000)
-            while (!app.foreground) delay(1000)
+            if (!app.foreground) androidx.compose.runtime.snapshotFlow { app.foreground }.first { it }
         }
     }
     val convos = (dm.inbox ?: emptyList()).filter { it.other !in dm.hideSet }.sortedByDescending { if (it.other in s.dmPins) 1 else 0 }

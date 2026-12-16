@@ -263,6 +263,8 @@ suspend fun Online.getPreview(url: String): JSONObject? {
         if (got != null) {
             s.previews[url] = got
             while (s.previews.size > 150) s.previews.remove(s.previews.keys.first())
+            // the card is kept in s.previews now (the first check above reads it there), so the in-flight entry is not kept too
+            pvMem.remove(url)
         } else app.scope.launch { kotlinx.coroutines.delay(600_000); pvMem.remove(url) }
         got
     }.also { pvMem[url] = it }

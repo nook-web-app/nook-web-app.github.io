@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -264,6 +265,8 @@ object MediaGrab {
         val secs = if (info.dur > 0) info.dur else dur[0]
         // /audio: the size shown is the one of the mp3 that will be made (kbit a second / 8 is bytes), not the one of the video
         val shown = if (q == "audio" && info.kind != "image" && secs > 0) secs * (AudioMp3.KBPS * 125L) + 70_000L else kotlinx.coroutines.withTimeoutOrNull(10_000) { size.await() } ?: 0L
+        // the parts still running (a picture or a size that timed out) are stopped; a blocking read already under way finishes on its own
+        side.cancel()
         return Item(Info(info.site, info.title, info.author, pic, secs, info.kind, shown), src)
     }
 
@@ -1171,8 +1174,8 @@ object MediaGrab {
             val vi = track(vx, "video/"); val ai = track(ax, "audio/")
             vx.selectTrack(vi); ax.selectTrack(ai)
             val m = MediaMuxer(out.path, if (webm) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                try {
             val vt = m.addTrack(vx.getTrackFormat(vi)); val at = m.addTrack(ax.getTrackFormat(ai))
-            try {
             m.start()
             val buf = ByteBuffer.allocate(8 shl 20); val info = MediaCodec.BufferInfo()
             val allBytes = (video.length() + audio.length()).coerceAtLeast(1L).toFloat(); var moved = 0L; var lastTick = 0L
@@ -1285,7 +1288,7 @@ object MediaGrab {
                 // an mp3 with the title, the artist and the picture of the video (if the phone cannot read the sound, it stays the sound as it came)
                 val wantMp3 = mp3On(ctx)
                 // the cover is the site's own picture at its full size; the card's small copy only when that one cannot be read
-                val fetchPic = { u: String -> http.newCall(Request.Builder().url(u).header("User-Agent", DESKTOP).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size < 8_000_000 } else null } }
+                val fetchPic = { u: String -> http.newCall(Request.Builder().url(u).header("User-Agent", DESKTOP).build()).execute().use { r -> if (r.isSuccessful) r.body?.source()?.let { s -> s.request(8_000_001); if (s.buffer.size > 8_000_000) null else s.buffer.readByteArray() } else null } }
                 val coverImg = if (!wantMp3) null else AudioMp3.cover(info.thumb, fetchPic) ?: AudioMp3.cover(cover?.takeIf { it.isNotEmpty() }, fetchPic)
                 val mp3 = File(tmp, "sound.mp3")
                 val made = if (!wantMp3) Result.failure<Unit>(IllegalStateException("m4a chosen")) else runCatching { AudioMp3.make(part, mp3, info.title, info.author.removePrefix("@"), coverImg) { p -> onProgress(0.5f + 0.4f * p) } }

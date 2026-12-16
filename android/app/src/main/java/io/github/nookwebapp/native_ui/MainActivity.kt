@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.zip.ZipEntry
@@ -109,8 +110,9 @@ class MainActivity : ComponentActivity() {
             var n = 0
             while (true) {
                 delay(15_000); n++
+                // in the background the cache is flushed by onStop already, so the loop waits for the app to come back
+                if (!app.foreground) { androidx.compose.runtime.snapshotFlow { app.foreground }.first { it }; continue }
                 Cache.flush()
-                if (!app.foreground) continue
                 // whether somebody is banned is only ever decided by the server: asked every minute while the app is open
                 if (n % 4 == 0) app.on.checkBan()
                 if (n % 3 == 0) app.on.retryUnsent()
@@ -140,12 +142,16 @@ class MainActivity : ComponentActivity() {
             if (app.bootOffline) { app.bootOffline = false; app.scope.launch { app.on.boot() } }
         }
         runCatching {
-            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(n: android.net.Network, caps: android.net.NetworkCapabilities) = set(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
                 override fun onLost(n: android.net.Network) = set(false)
-            })
+            }
+            netCb = cb
+            cm.registerDefaultNetworkCallback(cb)
         }
     }
+    // kept so the network callback can be removed when the activity goes (it would otherwise hold this activity)
+    private var netCb: android.net.ConnectivityManager.NetworkCallback? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -215,6 +221,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         boot.cancel()
+        netCb?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(it) } }
+        netCb = null
         if (this::app.isInitialized) { app.endCall(false); app.scope.cancel(); notesStop(); if (AppState.current === app) AppState.current = null }
     }
 

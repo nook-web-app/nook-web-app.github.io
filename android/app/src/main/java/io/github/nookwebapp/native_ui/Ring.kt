@@ -106,7 +106,7 @@ object CallWarm {
         if (busy || fresh()) return
         busy = true
         try {
-            val r = Sb.fn("zenith", JSONObject().put("action", "live").put("model", 0).put("tz", java.util.TimeZone.getDefault().id).put("resume", "").put("simple", false).put("vad", true), timeoutS = 20)
+            val r = Sb.fn("zenith", JSONObject().put("action", "live").put("model", 0).put("resume", "").put("simple", false).put("vad", true), timeoutS = 20)
             if (r.ok && r.body.optBoolean("ok") && r.body.optString("token").isNotEmpty()) { kept = r.body; at = System.currentTimeMillis() }
         } finally { busy = false }
     }
@@ -125,7 +125,9 @@ class IncomingCallActivity : ComponentActivity() {
     private fun startRinging() = Ringer.start(this)
     private fun stopRinging() = Ringer.stop(this)
     override fun onStop() { stopRinging(); super.onStop() }
-    override fun onDestroy() { stopRinging(); super.onDestroy() }
+    // the timer that ends the ring after 30 seconds (kept, so it can be removed when the screen goes)
+    private val autoEnd = Runnable { if (!isFinishing) finish() }
+    override fun onDestroy() { stopRinging(); window.decorView.removeCallbacks(autoEnd); super.onDestroy() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // on top of the lock screen, and the screen turns on
@@ -142,7 +144,7 @@ class IncomingCallActivity : ComponentActivity() {
         // the screen is up, so it rings itself and the notification goes (two things on the screen at once looked wrong)
         IncomingCall.clear(this)
         startRinging()
-        window.decorView.postDelayed({ if (!isFinishing) finish() }, 30_000)
+        window.decorView.postDelayed(autoEnd, 30_000)
         setContent {
             val app = AppState.current
             CompositionLocalProvider(LocalNook provides DarkColors) {

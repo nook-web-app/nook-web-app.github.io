@@ -120,7 +120,7 @@ private fun runLink(app: AppState, chat: LChat, b: MediaBatch, w: MediaWait, gat
             val notThere = r.exceptionOrNull()?.message.orEmpty().contains("can't find")
             for (wait in if (notThere) listOf(10, 20, 30) else listOf(10, 20, 30, 45, 60)) {
                 delay(wait * 1000L)
-                r = ask()
+                r = once()
                 if (r.isSuccess || final(r.exceptionOrNull())) break
             }
             r.getOrNull()?.let { postCards(app, chat, b, w.index, it); return@launch }

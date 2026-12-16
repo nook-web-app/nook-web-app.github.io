@@ -759,7 +759,8 @@ fun Online.openLive(other: String): LiveDm {
             delay(5000)
             if (dm.live !== l) break
             if (!app.foreground) continue
-            runCatching { refreshLive(l) }
+            // realtime delivers new messages while it is connected, so the chat only asks for them when it is not
+            if (!dm.rtOk) runCatching { refreshLive(l) }
             if (System.currentTimeMillis() - statusAt > 60_000) { statusAt = System.currentTimeMillis(); l.locked = dmLockText(other) ?: l.locked }
         }
     }
@@ -789,7 +790,7 @@ suspend fun Online.doSendDm(l: LiveDm, text: String, srcs: List<String>): Boolea
         if (isOwner() && text.contains("@zenith", true)) app.scope.launch { zenInDm(l, text, srcs) }
         landed(l, tmp, saved, text)
         true
-    } catch (e: Exception) {
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
         if (srcs.isEmpty()) findSent(l.id, me, text)?.let { landed(l, tmp, it, text); return true }
         l.rows.remove(tmp)
         app.say("Couldn't send, try again")

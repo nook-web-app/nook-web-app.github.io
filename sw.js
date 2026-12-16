@@ -49,7 +49,9 @@ self.addEventListener("fetch", e => {
     if (hit) return hit;
     try {
       const r = await fetch(e.request);
-      if (r.ok && !url.search) c.put(e.request, r.clone()).catch(() => {});
+      // only the listed app files are kept (the apk and any other file of the site are always fetched)
+      const kept = !url.search && SHELL.some(p => url.href === new URL(p, self.registration.scope).href);
+      if (r.ok && kept) c.put(e.request, r.clone()).catch(() => {});
       return r;
     } catch (err) {
       if (e.request.mode === "navigate") { const home = await c.match("index.html"); if (home) return home; }
@@ -63,8 +65,9 @@ async function messageText(d) {
   if (d.text) return d.text;
   if (d.photo) return "sent a photo";
   if (!d.enc || !d.key || !d.uid) return "";
+  let db = null;
   try {
-    const db = await new Promise((res, rej) => {
+    db = await new Promise((res, rej) => {
       const r = indexedDB.open("nook-keys", 1);
       r.onupgradeneeded = () => r.transaction.abort();
       r.onsuccess = () => res(r.result);
@@ -77,7 +80,7 @@ async function messageText(d) {
     const aes = await crypto.subtle.deriveKey({ name: "ECDH", public: peer }, rec.priv, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
     const parts = d.enc.slice(5).split(".");
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(parts[0]) }, aes, b64(parts[1])));
-  } catch (e) { return ""; }
+  } catch (e) { return ""; } finally { if (db) { try { db.close(); } catch (x) {} } }
 }
 self.addEventListener("push", e => {
   let d = {};

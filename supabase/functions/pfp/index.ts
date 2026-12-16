@@ -20,6 +20,8 @@ Deno.serve(async (req) => {
   const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(data);
   if (m) {
     type = m[1];
+    // a stored picture over the size cap is not decoded at all
+    if (m[2].length > MAX * 4 / 3 + 8) return none();
     const bin = atob(m[2]);
     bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -27,6 +29,8 @@ Deno.serve(async (req) => {
     // a picture kept as a file (a moving one): only the app's own storage is read
     const r = await fetch(data, { signal: AbortSignal.timeout(10000) }).catch(() => null);
     if (!r || !r.ok) return none();
+    // the size is checked before the body is read
+    if (Number(r.headers.get("content-length") || "0") > MAX) { await r.body?.cancel(); return none(); }
     type = (r.headers.get("content-type") || "").split(";")[0];
     const buf = new Uint8Array(await r.arrayBuffer());
     if (buf.length > MAX) return none();

@@ -40,7 +40,7 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
     @Volatile private var holding = hold
     // true from the moment the model said it is ready until the connection ends
     @Volatile private var open = false
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
     private var modelIdx = 0
     private var modelName = ""
     // the plain configuration (no list of languages for the captions), tried when a connection was refused before it started
@@ -58,6 +58,8 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
     private var playThread: Thread? = null
     private val out = LinkedBlockingQueue<ByteArray>()
     private var audioOn = false
+    // the sound effects (echo, noise, gain) of the microphone: released when the microphone thread ends
+    private val effects = ArrayList<android.media.audiofx.AudioEffect>()
     private var oldMode = AudioManager.MODE_NORMAL
     private val am: AudioManager? get() = app.ctx?.getSystemService(AudioManager::class.java)
 
@@ -107,7 +109,7 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
         if (stopped) return
         // a token and configuration that were fetched ahead of time (when the chat was opened, or when the phone started to ring) save the first step
         val warm = if (resume == null && modelIdx == 0 && !simple) CallWarm.take() else null
-        val r = if (warm != null) Fn(true, 200, warm) else Sb.fn("zenith", JSONObject().put("action", "live").put("model", modelIdx).put("tz", java.util.TimeZone.getDefault().id).put("resume", resume ?: "").put("simple", simple).put("vad", !simple), timeoutS = 20)
+        val r = if (warm != null) Fn(true, 200, warm) else Sb.fn("zenith", JSONObject().put("action", "live").put("model", modelIdx).put("resume", resume ?: "").put("simple", simple).put("vad", !simple), timeoutS = 20)
         if (stopped) return
         models = r.body.optInt("models", models)
         modelName = r.body.optString("model")
@@ -124,7 +126,7 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
         val client = Sb.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build()
         val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=" + URLEncoder.encode(tok, "UTF-8")
         open = false
-        ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        val sock = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(JSONObject().put("setup", setup).toString()) }
             override fun onMessage(webSocket: WebSocket, text: String) = onText(webSocket, text)
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onText(webSocket, bytes.utf8())
@@ -132,6 +134,9 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { dropped(webSocket, code, reason) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { dropped(webSocket, response?.code ?: -1, t.message ?: "") }
         })
+        ws = sock
+        // a stop that came while the socket was being made closes it here
+        if (stopped) runCatching { sock.close(1000, "bye") }
     }
 
     // the connection ended: before it started the next model is tried, in the middle of the call the conversation is picked up again
@@ -329,9 +334,9 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
                 .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(inRate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
                 .setBufferSizeInBytes(maxOf(minIn, 3200 * 4)).build()
             // echo and noise removal, so he does not hear himself from the speaker
-            if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(r.audioSessionId)?.enabled = true }
-            if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(r.audioSessionId)?.enabled = true }
-            if (android.media.audiofx.AutomaticGainControl.isAvailable()) runCatching { android.media.audiofx.AutomaticGainControl.create(r.audioSessionId)?.enabled = true }
+            if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(r.audioSessionId)?.let { effects.add(it); it.enabled = true } }
+            if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(r.audioSessionId)?.let { effects.add(it); it.enabled = true } }
+            if (android.media.audiofx.AutomaticGainControl.isAvailable()) runCatching { android.media.audiofx.AutomaticGainControl.create(r.audioSessionId)?.let { effects.add(it); it.enabled = true } }
             rec = r
 
             val outRate = 24000
@@ -424,6 +429,7 @@ class LiveEngine(private val app: AppState, private val s: CallSession, hold: Bo
                     }
                 }
                 runCatching { r.stop() }; runCatching { r.release() }
+                effects.forEach { runCatching { it.release() } }; effects.clear()
             }.apply { name = "nook-call-in"; isDaemon = true; start() }
         }.onFailure { Log.w("nook", "call audio failed", it); fail("The microphone could not start") }
     }

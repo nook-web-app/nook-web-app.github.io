@@ -12,6 +12,11 @@ Nothing in this file is secret: the repository is public.
 - Never move secrets through chat. Secrets are entered by the owner in the Supabase dashboard, or through the credential form.
 - The owner is the only real human user so far (plus a few new signups). Be honest about what was and was not tested.
 
+## Duet (the owner's Claude Duet app)
+- Standing rule from the owner (2026-12-16): any task they give me directly that runs longer than 15 minutes (even one they never mention to Duet's Claude): when it ends (finished, failed or blocked), message Duet's Claude with the task name, the result in one or two lines, how long it took and anything they need to do. Under 15 minutes: send nothing.
+- How: `resolve_project_session` with project "Claude" (its id changes, so look it up each time), then `send_message` to that session. Never put passwords or keys in the message. Message no other session for this.
+- The hook `.claude/hooks/duet-timer.sh` times each task and reminds me when it took 15 minutes or more.
+
 ## Where things live
 - GitHub repo: `nook-web-app/nook-web-app.github.io` (the git remote may still say `nook.github.io`; pushing works either way).
 - Supabase project (Mumbai): ref `dekvjxjwjknfydswkihy`, URL `https://dekvjxjwjknfydswkihy.supabase.co`.

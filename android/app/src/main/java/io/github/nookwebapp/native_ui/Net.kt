@@ -30,7 +30,7 @@ const val SB_URL = "https://dekvjxjwjknfydswkihy.supabase.co"
 const val SB_KEY = "sb_publishable_ElNJuivxIuEblSs6m29qcg_xIipD9FJ"
 // only the public columns of a profile are read; the moderation flags are not visible to other people
 const val ACC_COLS = "id, username, display_name, bio, avatar, banner, banner_theme, public_key, deactivated, handle_changed_at, pinned_post_id, created_at"
-const val OWNER_ID = "8a5d16ec-1050-40d2-8a7d-bcb75dc75bba"
+const val OWNER_ID = "e538876b-ab28-4df2-b3da-ba7c22a37725"
 
 // an error as PostgREST, the login server or the network gives it: code is the Postgres code ("23505") when there is one,
 // status the HTTP status (0 when the server was never reached)

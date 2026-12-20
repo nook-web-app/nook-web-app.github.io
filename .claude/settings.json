@@ -50,20 +50,6 @@
       "mcp__GoDaddy__domains_suggest"
     ]
   },
-  "spinnerVerbs": {
-    "mode": "replace",
-    "verbs": [
-      "smashing keyboard :3",
-      "studying :(",
-      "burning gpus >×<",
-      "replacing broken keyboard :<",
-      "buying new monitors :p",
-      "eating snacks :D",
-      "killing bugs >:3",
-      "opp no one saw this one qwq",
-      "67 or 69?"
-    ]
-  },
   "hooks": {
     "UserPromptSubmit": [
       {

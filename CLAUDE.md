@@ -4,6 +4,18 @@ Nook is a small social app: website (`app.js`, `index.html`, served by GitHub Pa
 (`android/`, Kotlin + Compose), and a Supabase backend. Zenith is the AI friend (supabase/functions/zenith*, `_shared/mind.ts`).
 Nothing in this file is secret: the repository is public.
 
+## Reply style (the owner's standing rules)
+- Replies are short: 45 words at most unless the owner asks for more.
+- No emojis, no text emoticons at the end of sentences, no slang.
+- Answers are an educated guess or a plain "no". Say which when it matters.
+- Do not web search or run tests unless the owner asks, or the answer cannot be guessed.
+- Code and planning are formal and senior level: no oversights, no afterthoughts.
+
+## Coding musts
+1. Optimized for older devices (low memory, slow CPUs, small screens).
+2. Harder for attackers: the database enforces who sees what (RLS, grants, server checks), never the client alone.
+3. A deliberate design language: no icon reused one to one, no screen that looks like an afterthought.
+
 ## Rules the owner has set
 - BACKUP: the owner has a backup zip, `nook-backup.zip` (locked with the signing key password), holding the signing key `nook-release.jks`, the build scripts, these notes and a readme.
   Whenever you need the key (or anything that was lost when the chat or container was reset), FIRST remind the owner that they have this backup and ask them to upload it. Do not search old transcripts for it.

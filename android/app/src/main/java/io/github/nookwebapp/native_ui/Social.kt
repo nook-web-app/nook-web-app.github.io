@@ -246,7 +246,7 @@ private val YT_RE = Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|embed/
 private fun ytId(u: String) = YT_RE.find(u)?.groupValues?.get(1)
 
 private val pvMem = HashMap<String, kotlinx.coroutines.Deferred<JSONObject?>>()
-// getPreview(): a card for a link: the title, a line, a picture and the site; kept for the 150 newest links
+// getPreview(): a card for a link: the title, a line, a picture and the site; kept for the 80 newest links
 suspend fun Online.getPreview(url: String): JSONObject? {
     s.previews[url]?.takeIf { it.has("v") }?.let { return it }
     val d = pvMem[url] ?: app.scope.async {
@@ -262,7 +262,7 @@ suspend fun Online.getPreview(url: String): JSONObject? {
         }.let { if (it == null || it.optString("i").isEmpty()) mediaPreview(url, it) else it }
         if (got != null) {
             s.previews[url] = got
-            while (s.previews.size > 150) s.previews.remove(s.previews.keys.first())
+            while (s.previews.size > 80) s.previews.remove(s.previews.keys.first())
             // the card is kept in s.previews now (the first check above reads it there), so the in-flight entry is not kept too
             pvMem.remove(url)
         } else app.scope.launch { kotlinx.coroutines.delay(600_000); pvMem.remove(url) }

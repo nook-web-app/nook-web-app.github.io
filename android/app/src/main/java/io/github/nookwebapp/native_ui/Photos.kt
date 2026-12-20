@@ -284,6 +284,8 @@ object Img {
             .diskCache { coil.disk.DiskCache.Builder().directory(File(ctx.cacheDir, "pics")).maxSizeBytes(300L shl 20).build() }
             // the storage sends short cache times; a photo at a link never changes (a new photo gets a new name)
             .respectCacheHeaders(false)
+            // at most two pictures are decoded at once: a screen of photos arriving together no longer starves the thread that draws the list
+            .decoderDispatcher(@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2))
             .build().also { l = it }
     }
     fun model(src: String): Any = when {

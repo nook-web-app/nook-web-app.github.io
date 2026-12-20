@@ -114,6 +114,7 @@ object Tiles {
 
 // icons only the new look uses (the web app's set in IconData.kt is generated and left as it is)
 val FRESH_ICONS: Map<String, Ic> = mapOf(
+    "basket" to Ic(listOf(El("M3.5 10h17l-1.6 8.6a2 2 0 0 1-2 1.6H7.1a2 2 0 0 1-2-1.6L3.5 10z", 2.0f, false, true), El("M8 10l3-5.5M16 10l-3-5.5M9.5 13.5v3.5M14.5 13.5v3.5", 2.0f, false, true)), listOf(), null),
     "chev" to Ic(listOf(El("M9 5l7 7-7 7", 2.0f, false, true)), listOf(), null),
     "info" to Ic(listOf(El("M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0z", 2.0f, false, true), El("M12 11v5.5M12 7.7h.01", 2.2f, false, true)), listOf(), null),
     "globe" to Ic(listOf(El("M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0z", 2.0f, false, true), El("M3.6 9h16.8M3.6 15h16.8M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9M12 3C9.6 5.5 8.3 8.5 8.3 12s1.3 6.5 3.7 9", 1.8f, false, true)), listOf(), null),

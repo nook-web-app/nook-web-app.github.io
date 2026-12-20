@@ -534,16 +534,17 @@ fun LinksScreen() {
     var links by remember { mutableStateOf(LinkBasket.get(ctx)) }
     Page({ Bar("Link basket", { BackBtn() }) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
-            if (links.isEmpty()) item { Empty("copy", "Nothing here yet. Share an X, YouTube, Instagram, TikTok or Reddit link to \"Nook link basket\" and it waits here until you type /media or /audio in a chat.") }
+            if (links.isEmpty()) item { Empty("basket", "Nothing here yet. Share an X, YouTube, Instagram, TikTok or Reddit link to \"Nook link basket\" and it waits here until you type /media or /audio in a chat.") }
             else {
                 item { Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { T("Type /media or /audio alone in a chat to download these " + links.size + (if (links.size == 1) " link." else " links."), Fs.sm, color = c.muted) } }
                 items(links, key = { it }) { l ->
-                    Row(Modifier.fillMaxWidth().tap { runCatching { uri.openUri(l) } }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            T(MediaGrab.domain(MediaGrab.site(l) ?: "web", l), Fs.xs, color = c.muted)
-                            T(l.removePrefix("https://").substringAfter('/').ifEmpty { l }, Fs.md, maxLines = 2)
+                    // the card of the link (picture, title, site) like in a post; a tap on it opens the link
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        LinkCard(l)
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.weight(1f)) { T(MediaGrab.domain(MediaGrab.site(l) ?: "web", l), Fs.xs, color = c.muted, maxLines = 1) }
+                            Pill("Remove", Btn.Ghost, small = true) { LinkBasket.remove(ctx, l); links = LinkBasket.get(ctx) }
                         }
-                        Pill("Remove", Btn.Ghost, small = true) { LinkBasket.remove(ctx, l); links = LinkBasket.get(ctx) }
                     }
                 }
                 item {

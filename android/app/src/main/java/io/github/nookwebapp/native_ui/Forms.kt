@@ -77,7 +77,7 @@ fun AddAccountPanel(app: AppState, p: Panel) {
         if (Passkey.ok()) {
             var busy by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { app.on.passkeyWarm() }
-            Pill("Sign in with Fingerprint", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Pill("Sign in with a passkey", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 busy = true
                 app.scope.launch {
                     val r = app.on.addAccountPasskey()
@@ -128,7 +128,7 @@ fun LinkedLoginPanel(app: AppState, p: Panel.LinkedLogin) {
             var busy by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { app.on.passkeyWarm() }
             Gap()
-            Pill("Use Fingerprint", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Pill("Use a passkey", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 busy = true
                 app.scope.launch { val r = app.on.linkedLoginPasskey(p.x); busy = false; if (r == null) app.closePanel(p) else if (r.isNotEmpty()) app.say(r) }
             }
@@ -528,14 +528,14 @@ fun DeactivatePanel(app: AppState, p: Panel) {
         PwField(pw, { pw = it }, "Password")
         if (keys > 0) {
             Gap()
-            Pill("Use my fingerprint instead", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Pill("Use my passkey instead", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 busy = true
                 app.scope.launch {
                     val (ss, err) = app.on.passkeySession()
                     // the fingerprint has to belong to the account that is open
                     val msg = when {
                         ss == null -> err
-                        jwtSub(ss.first) != app.on.uid -> "That fingerprint is for another account"
+                        jwtSub(ss.first) != app.on.uid -> "That passkey is for another account"
                         else -> app.on.deactivate()
                     }
                     busy = false

@@ -241,8 +241,9 @@ fun Online.unlockSheet() {
         if (!r.ok) { app.say("Couldn't load your backup"); return@launch }
         val has = { m: String -> r.rows.any { it.optString("mode") == m } }
         val items = ArrayList<SheetItem>()
-        items.add(SheetItem("Approve on my other phone", "userswap") { app.panels.add(Panel.WaitApproval) })
+        // the login password is the quickest way on the phone that already has the account, so it comes first
         if (has("login")) items.add(SheetItem("Use my login password", "lock") { app.panels.add(Panel.RestoreKeys(true)) })
+        items.add(SheetItem("Approve on my other phone", "userswap") { app.panels.add(Panel.WaitApproval) })
         if (has("recovery")) items.add(SheetItem("Use my recovery password", "pass") { app.panels.add(Panel.RestoreKeys(false)) })
         items.add(SheetItem("Start fresh", "trash", danger = true) {
             app.confirm("Start fresh? Older messages will not open anymore, here or for the other person.", "Start fresh") {

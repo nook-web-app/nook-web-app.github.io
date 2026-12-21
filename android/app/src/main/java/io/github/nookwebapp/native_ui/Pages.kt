@@ -209,7 +209,7 @@ fun SettingsScreen() {
             Group {
                 SRow(ic("pass", 22.dp), "Change password", "Update your password", tile = Tiles.orange, fi = "pass") { app.panels.add(Panel.ChangePassword) }
                 SRow(ic("mail", 22.dp), "Change email", "Update your email", tile = Tiles.sky, fi = "mail") { app.panels.add(Panel.ChangeEmail) }
-                SRow(ic("lock", 22.dp), "Fingerprint", pkText, tile = Tiles.green, fi = "lock") {
+                SRow(ic("lock", 22.dp), "Passkey", pkText, tile = Tiles.green, fi = "lock") {
                     val rows = pk
                     when {
                         !Passkey.ok() -> app.say("This phone cannot do that")
@@ -220,7 +220,7 @@ fun SettingsScreen() {
                                     SheetItem(if (rows.size > 1) "Remove " + k.optString("name").ifEmpty { "key" } else "Remove", "close", danger = true) {
                                         app.scope.launch { val r = Sb.delete(Q("passkeys").eq("id", k.optString("id"))); app.say(if (r.ok) "Removed" else "Couldn't remove it"); if (r.ok) tick++ }
                                     }
-                                } + SheetItem("Cancel", cancel = true), "Fingerprint")
+                                } + SheetItem("Cancel", cancel = true), "Passkey")
                     }
                 }
                 SRow(ic("shield", 22.dp), "Authenticator app", totp, tile = Tiles.teal, fi = "shield") {
@@ -366,7 +366,7 @@ fun AuthScreen() {
                     FreshBtn(if (up) "Create account" else "Sign in", FB.Pri, Modifier.padding(top = 4.dp).fillMaxWidth(), enabled = !busy) { go() }
                     if (!up && Passkey.ok()) {
                         LaunchedEffect(Unit) { app.on.passkeyWarm() }
-                        FreshBtn("Sign in with Fingerprint", FB.Tonal, Modifier.fillMaxWidth(), enabled = !busy, icon = "lock", tonal = c.bg2) {
+                        FreshBtn("Sign in with a passkey", FB.Tonal, Modifier.fillMaxWidth(), enabled = !busy, icon = "lock", tonal = c.bg2) {
                             msg = ""; busy = true
                             app.scope.launch { app.on.signInPasskey()?.let { msg = it }; busy = false }
                         }
@@ -408,7 +408,7 @@ fun AuthScreen() {
             Pill(if (up) "Create account" else "Sign in", Btn.Pri, enabled = !busy, modifier = Modifier.fillMaxWidth()) { go() }
             if (!up && Passkey.ok()) {
                 LaunchedEffect(Unit) { app.on.passkeyWarm() }
-                Pill("Sign in with Fingerprint", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Pill("Sign in with a passkey", Btn.Ghost, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     msg = ""; busy = true
                     app.scope.launch { app.on.signInPasskey()?.let { msg = it }; busy = false }
                 }

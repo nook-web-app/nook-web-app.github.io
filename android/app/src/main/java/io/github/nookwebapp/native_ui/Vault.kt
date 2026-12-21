@@ -11,18 +11,30 @@ import javax.crypto.spec.GCMParameterSpec
 // AES-GCM under a key that lives in the phone's key store and can never be taken out of it, like rtSeal() in app.js.
 object Vault {
     private const val ALIAS = "nook-vault"
-    private val key: SecretKey? by lazy {
-        runCatching {
-            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            (ks.getKey(ALIAS, null) as? SecretKey) ?: KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-                init(android.security.keystore.KeyGenParameterSpec.Builder(ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256).build())
-                generateKey()
+    @Volatile private var cached: SecretKey? = null
+    // The key store answers late or with an error now and then (right after the phone starts, or while the system is busy). That is never taken for
+    // "there is no key": a key that exists is only read (and asked for again a moment later), and a new one is made only when the alias is not there at
+    // all. A failed answer is not remembered, so the next call asks again; replacing the key would make every sealed file (the message key) unreadable.
+    private val key: SecretKey?
+        get() {
+            cached?.let { return it }
+            repeat(3) { i ->
+                val k = runCatching {
+                    val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    if (ks.containsAlias(ALIAS)) ks.getKey(ALIAS, null) as SecretKey
+                    else KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+                        init(android.security.keystore.KeyGenParameterSpec.Builder(ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256).build())
+                        generateKey()
+                    }
+                }.getOrNull()
+                if (k != null) { cached = k; return k }
+                if (i < 2) Thread.sleep(120L * (i + 1))
             }
-        }.getOrNull()
-    }
+            return null
+        }
 
     // only the unit tests on a computer (no Android key store there) switch this on
     @Volatile var plainForTests = false

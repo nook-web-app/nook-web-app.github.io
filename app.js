@@ -328,7 +328,7 @@ const ownMedia = u => typeof u === "string" && (/^data:image\//.test(u) || u.sta
 
 // the hint for Zenith's name shows while "@zen..." is typed, not once "@zenith" is complete
 const zenHint = v => { const m = /@\w*$/.exec(v); return !!m && m[0].toLowerCase() !== "@zenith"; };
-const APP_VERSION = "3.49.89";
+const APP_VERSION = "3.49.90";
 const PH = ["What's up?", "What's on your mind?", "Quick update", "What's new today?", "Jot down a thought", "Note to future self", "Today I learned", "Something that made you laugh", "Something you love right now", "Favorite song this week", "What are you listening to?", "What did you dream about?", "What are you eating?", "Weird thought of the day", "Dump your brain here", "Idea for later", "Sketch a quick thought", "Log today's mood", "Small win today", "Brag a little", "How's your day going?", "Random thought", "Pin a reminder", "Something you're looking forward to", "What are you watching?", "Write something nice to yourself"];
 let S = null;
 let zenSyncOn = false, zenTimer = null, zenBusySync = false;
@@ -5778,7 +5778,7 @@ function addAccountModal() {
           toast("Account added");
           setTimeout(openAccounts, 350);
         } finally { b.disabled = false; }
-      } }, "Sign in with " + pkLabel()) : null,
+      } }, "Sign in with a passkey") : null,
       h("button", { class: "tbtn", onclick: () => recoverModal(email.value.trim()) }, "Forgot password?"),
       h("button", { class: "ghost", onclick: () => m.close(newAccountModal) }, "Make an account"))],
     onAction: close => add(close)
@@ -5866,7 +5866,7 @@ function linkedLoginModal(x) {
         await withList(async () => { const list = await acctList(); await acctPut("list", list.filter(a => a.id !== x.id).concat({ id: x.id, rt: r.session.refresh_token, username: x.username, name: x.name, avatar: x.avatar, main: false })); });
         m.close(() => switchAccount(x.id));
       } finally { b.disabled = false; }
-    } }, "Use " + pkLabel()) : null],
+    } }, "Use a passkey") : null],
     onAction: async close => {
       msg.textContent = "";
       if (!pw.input.value) { say("Enter the password"); return; }
@@ -6182,7 +6182,7 @@ function authV() {
         await Promise.race([Promise.all([Promise.resolve(sb.rpc("nook_restore_account")).catch(() => {}), Promise.resolve(sb.rpc("set_my_deactivated", { flag: false })).catch(() => {})]), new Promise(r2 => setTimeout(r2, 8000))]);
         location.reload();
       } finally { b.disabled = false; }
-    } }, "Sign in with " + pkLabel()), forgot, flip, SIGNUP_OPEN ? null : h("p", { class: "note" }, "New accounts are closed for now"),
+    } }, "Sign in with a passkey"), forgot, flip, SIGNUP_OPEN ? null : h("p", { class: "note" }, "New accounts are closed for now"),
     h("p", { class: "note" }, legalLink("terms", "Terms"), " · ", legalLink("privacy", "Privacy"))));
 }
 
@@ -6526,7 +6526,7 @@ function askCode(info, send, resend) {
 // the account id is inside the signed login ticket; the server already checked it, so no extra request is made
 const jwtUser = t => { try { const j = JSON.parse(atob(String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); return j && j.sub ? { id: j.sub } : null; } catch (e) { return null; } };
 // iPhones ask for the face, Android phones for the fingerprint
-const pkLabel = () => { const u = navigator.userAgent || ""; return /iPhone|iPad|iPod/.test(u) ? "Face ID" : /Android/.test(u) ? "Fingerprint" : "Fingerprint or Face ID"; };
+const pkLabel = () => "Passkey";
 const pkOk = () => !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
 const pkBuf = s => { const b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(String(s).length / 4) * 4, "=")); return Uint8Array.from(b, c => c.charCodeAt(0)).buffer; };
 const pkStr = buf => toB64(new Uint8Array(buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -6573,7 +6573,7 @@ async function passkeyAsk() {
   const s = { body: { rpId: location.hostname } };
   let cred = null;
   try { cred = await navigator.credentials.get({ publicKey: { challenge: pkChallenge(), rpId: s.body.rpId, timeout: 60000, userVerification: "required", allowCredentials: [] } }); }
-  catch (e) { return { err: e && e.name === "NotAllowedError" ? "" : "Could not use the face or fingerprint here" }; }
+  catch (e) { return { err: e && e.name === "NotAllowedError" ? "" : "Could not use the passkey here" }; }
   if (!cred) return { err: "" };
   const a = cred.response;
   const resp = { id: cred.id, rawId: pkStr(cred.rawId), type: "public-key", authenticatorAttachment: cred.authenticatorAttachment || undefined, clientExtensionResults: {},

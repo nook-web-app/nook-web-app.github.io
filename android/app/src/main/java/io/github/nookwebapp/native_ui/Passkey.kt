@@ -108,11 +108,11 @@ object Passkey {
         val opts = JSONObject().put("challenge", challenge()).put("rpId", RP_ID).put("timeout", 60000).put("userVerification", "required").put("allowCredentials", JSONArray())
         return try {
             val r = CredentialManager.create(a).getCredential(a, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(opts.toString()))))
-            val c = r.credential as? PublicKeyCredential ?: return Got.No("Couldn't use the fingerprint here")
+            val c = r.credential as? PublicKeyCredential ?: return Got.No("Couldn't use the passkey here")
             Got.Ok(JSONObject(c.authenticationResponseJson))
         } catch (e: GetCredentialCancellationException) { Got.No("") }
-        catch (e: NoCredentialException) { Got.No("No fingerprint key is saved on this phone. Sign in with your password and add it in Settings") }
-        catch (e: Exception) { Got.No("Couldn't use the fingerprint here") }
+        catch (e: NoCredentialException) { Got.No("No passkey is saved on this phone. Sign in with your password and add it in Settings") }
+        catch (e: Exception) { Got.No("Couldn't use the passkey here") }
     }
 
     // passkeyAdd() on the phone's side: the registration options from reg-start go to the phone, its answer comes back
@@ -150,7 +150,7 @@ fun Online.passkeyWarm() {
 // the fingerprint is asked for and the server checks it: a session (access, refresh), or what went wrong
 // ("" when the person cancelled; "banned" when the account is banned)
 suspend fun Online.passkeySession(): Pair<Pair<String, String>?, String> {
-    val a = app.activity?.get() ?: return null to "Couldn't use the fingerprint here"
+    val a = app.activity?.get() ?: return null to "Couldn't use the passkey here"
     val got = Passkey.askGoogle(app) ?: Passkey.ask(a)
     if (got is Passkey.Got.No) return null to got.msg
     val resp = (got as Passkey.Got.Ok).json
@@ -160,7 +160,7 @@ suspend fun Online.passkeySession(): Pair<Pair<String, String>?, String> {
     return (ss.optString("access_token") to ss.optString("refresh_token")) to ""
 }
 
-// the sign in page's "Sign in with Fingerprint"
+// the sign in page's "Sign in with a passkey"
 suspend fun Online.signInPasskey(): String? {
     val (ss, err) = passkeySession()
     if (ss == null) { if (err == "banned") { showBanned(null); return null }; return err }

@@ -59,4 +59,27 @@ av1.m3u8"""))!!
         val got = MediaGrab.clipboardLinks("https://www.threads.com/@zuck/post/C9x https://fb.watch/abc/ https://clips.twitch.tv/FaintLight https://bank.example.com/reset?token=1 https://www.facebook.com/settings")
         assertEquals(listOf("https://www.threads.com/@zuck/post/C9x", "https://fb.watch/abc/", "https://clips.twitch.tv/FaintLight"), got)
     }
+
+    private fun embed(url: String, type: String, nsfw: Boolean, rest: String) = "<shreddit-screenview-data data=\"{&quot;post&quot;:{&quot;id&quot;:&quot;t3_abc123&quot;,&quot;url&quot;:&quot;$url&quot;,&quot;nsfw&quot;:$nsfw,&quot;type&quot;:&quot;$type&quot;}}\">" +
+        "<a href=\"https://www.reddit.com/user/zoe-1/?utm\">zoe-1</a><h1 class=\"x\">A dog &amp; a pool</h1>$rest"
+
+    @Test fun redditEmbedVideo() {
+        val (p, list) = MediaGrab.rdFromEmbed(embed("https://v.redd.it/gyh95", "video", false, "<shreddit-player src=\"https://v.redd.it/gyh95/HLSPlaylist.m3u8?a=1&amp;v=1\" poster=\"https://external-preview.redd.it/p.png?a=1&amp;b=2\">"), "abc123")!!
+        assertEquals("https://v.redd.it/gyh95/HLSPlaylist.m3u8?a=1&v=1", list)
+        assertEquals("A dog & a pool", p.getString("title")); assertEquals("zoe-1", p.getString("author"))
+        assertEquals("https://v.redd.it/gyh95/DASHPlaylist.mpd", p.getJSONObject("media").getJSONObject("reddit_video").getString("dash_url"))
+    }
+
+    @Test fun redditEmbedPictureAndGallery() {
+        val one = MediaGrab.rdParse(MediaGrab.rdFromEmbed(embed("https://i.redd.it/jeuusd992wd41.jpg", "image", false, ""), "abc123")!!.first)
+        assertEquals("https://i.redd.it/jeuusd992wd41.jpg", one.single().second.url)
+        val many = MediaGrab.rdParse(MediaGrab.rdFromEmbed(embed("https://www.reddit.com/gallery/abc123", "gallery", false,
+            "<img src=\"https://preview.redd.it/a-dog-v0-aaaaaaaa11.jpg?width=640&amp;s=1\"><img src=\"https://preview.redd.it/a-dog-v0-aaaaaaaa11.jpg?width=320&amp;s=2\"><img src=\"https://preview.redd.it/a-dog-v0-bbbbbbbb22.png?width=640&amp;s=3\">"), "abc123")!!.first)
+        assertEquals(listOf("https://i.redd.it/aaaaaaaa11.jpg", "https://i.redd.it/bbbbbbbb22.png"), many.map { it.second.url })
+    }
+
+    @Test fun redditEmbedThatIsNotForEveryoneOrIsGone() {
+        fails("signing in") { MediaGrab.rdFromEmbed(embed("https://v.redd.it/x", "video", true, ""), "abc123") }
+        assertNull(MediaGrab.rdFromEmbed("<shreddit-app-attrs pageType=\"page_not_found\">", "abc123"))
+    }
 }

@@ -872,26 +872,69 @@ object MediaGrab {
             return r.body?.string() ?: ""
         }
     }
-    // the id of the post: in the link, or where a share or short link leads
-    private fun rdId(url: String): String {
-        RD_ID.find(url)?.let { return it.groupValues[1] }
+    // the address of the post (with its subreddit when the link says it): the link itself, or where a share or short link leads
+    private fun rdPost(url: String): String {
+        if (RD_ID.containsMatchIn(url)) return url
         var at = url
         repeat(4) {
             val loc = noFollow.newCall(Request.Builder().url(at).header("User-Agent", RD_UA).build()).execute().use { r -> r.header("Location")?.let { r.request.url.resolve(it)?.toString() } }
                 ?: throw Fail("That Reddit link leads nowhere")
-            RD_ID.find(loc)?.let { return it.groupValues[1] }
+            if (RD_ID.containsMatchIn(loc)) return loc
             at = loc
         }
         throw Fail("That Reddit link leads nowhere")
     }
     private fun rdResolve(url: String): List<Pair<Info, Src>> {
-        val id = try { rdId(url) } catch (e: Fail) { throw e } catch (e: Exception) { throw Fail("Couldn't open that Reddit link (" + e.javaClass.simpleName + ")") }
-        val arr = runCatching { org.json.JSONArray(rdGet("https://www.reddit.com/comments/$id.json?raw_json=1")) }.getOrElse { e ->
-            if (e is Fail) throw e
-            throw Fail("Couldn't read that Reddit post (" + e.javaClass.simpleName + ")")
+        val post = try { rdPost(url) } catch (e: Fail) { throw e } catch (e: Exception) { throw Fail("Couldn't open that Reddit link (" + e.javaClass.simpleName + ")") }
+        val id = RD_ID.find(post)!!.groupValues[1]
+        // a network Reddit refuses once is refused every time: for half an hour its embed page is read straight away
+        if (System.currentTimeMillis() - rdRefused < 30 * 60_000L) return rdEmbed(post, id)
+        val arr = try { org.json.JSONArray(rdGet("https://www.reddit.com/comments/$id.json?raw_json=1")) } catch (e: Exception) {
+            if (e is Fail && e.message?.contains("gone or private") == true) throw e
+            if (e is Fail && e.message?.contains("blocked") == true) rdRefused = System.currentTimeMillis()
+            return rdEmbed(post, id)
         }
         val p0 = arr.optJSONObject(0)?.optJSONObject("data")?.optJSONArray("children")?.optJSONObject(0)?.optJSONObject("data") ?: throw Fail("Couldn't read that Reddit post")
         return rdParse(p0)
+    }
+    @Volatile private var rdRefused = 0L
+    // the page Reddit makes for showing a post on other sites; it answers where the open JSON is refused
+    private fun rdEmbed(post: String, id: String): List<Pair<Info, Src>> {
+        val at = Regex("reddit\\.com/(r|u|user)/([\\w.-]+)/comments/", RegexOption.IGNORE_CASE).find(post)?.let { m -> (if (m.groupValues[1].equals("r", true)) "r/" else "user/") + m.groupValues[2] + "/" }.orEmpty()
+        val html = page("https://embed.reddit.com/${at}comments/$id/").second
+        val (p, list) = rdFromEmbed(html, id) ?: throw Fail("That Reddit post is gone or private")
+        return try { rdParse(p) } catch (e: Fail) {
+            // the list of the video's files did not answer: the stream the embed itself plays
+            if (list == null || e.message != "Couldn't find that video") throw e
+            val s = Hls.open(list)
+            listOf(Info("reddit", p.optString("title"), "u/" + p.optString("author"), p.optString("cover").ifEmpty { null }, s.secs, "video") to Src(s.video, "video/mp4", "mp4", audio = s.audio, hls = true))
+        }
+    }
+    // what an embed page says about its post, in the shape of Reddit's own data, and the stream it plays; null when there is no post
+    internal fun rdFromEmbed(html: String, id: String): Pair<JSONObject, String?>? {
+        val d = Regex("<shreddit-screenview-data[^>]*?\\sdata=\"([^\"]*)\"").findAll(html).mapNotNull { runCatching { JSONObject(unent(it.groupValues[1])).optJSONObject("post") }.getOrNull() }
+            .firstOrNull { it.optString("id") == "t3_$id" } ?: return null
+        if (d.optBoolean("nsfw")) throw Fail("Reddit only shows that one after signing in")
+        val link = d.optString("url")
+        val title = Regex("<h1[^>]*>(.*?)</h1>", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.let(::unent)?.trim().orEmpty()
+        val p = JSONObject().put("title", title).put("url", link).put("author", Regex("reddit\\.com/user/([\\w-]+)/").find(html)?.groupValues?.get(1).orEmpty())
+        val player = Regex("<shreddit-player\\b[^>]*>").find(html)?.value.orEmpty()
+        fun of(k: String) = Regex("\\s$k=\"([^\"]*)\"").find(player)?.groupValues?.get(1)?.let(::unent)?.takeIf { it.startsWith("https://") }
+        of("poster")?.let { u -> p.put("cover", u).put("preview", JSONObject().put("images", org.json.JSONArray().put(JSONObject().put("source", JSONObject().put("url", u))))) }
+        Regex("^https://v\\.redd\\.it/(\\w+)").find(link)?.let { m ->
+            // no single file is named here, so there is no simpler file to fall back to: the list of files must answer
+            p.put("media", JSONObject().put("reddit_video", JSONObject().put("dash_url", "https://v.redd.it/${m.groupValues[1]}/DASHPlaylist.mpd").put("is_gif", d.optString("type") == "gif")))
+        }
+        if (link.contains("reddit.com/gallery/")) {
+            // the small copies in the page carry the name of the full picture
+            val items = org.json.JSONArray(); val meta = JSONObject()
+            Regex("https://(?:preview|i)\\.redd\\.it/(?:[\\w%-]+-v0-)?(\\w{8,})\\.(jpe?g|png|webp|gif)").findAll(html).distinctBy { it.groupValues[1] }.take(20).forEach { m ->
+                items.put(JSONObject().put("media_id", m.groupValues[1]))
+                meta.put(m.groupValues[1], JSONObject().put("m", "image/" + m.groupValues[2].replace("jpeg", "jpg")).put("s", JSONObject().put("u", unent(html.substring(m.range.first).substringBefore('"').substringBefore(' ')))))
+            }
+            p.put("gallery_data", JSONObject().put("items", items)).put("media_metadata", meta)
+        }
+        return p to of("src")?.takeIf { it.contains(".m3u8") }
     }
     internal fun rdParse(p0: JSONObject): List<Pair<Info, Src>> {
         // a crosspost keeps its files in the post it came from
@@ -903,13 +946,18 @@ object MediaGrab {
         val rv = p.optJSONObject("secure_media")?.optJSONObject("reddit_video") ?: p.optJSONObject("media")?.optJSONObject("reddit_video")
             ?: p.optJSONObject("preview")?.optJSONObject("reddit_video_preview")
         if (rv != null) {
-            val fallback = rv.optString("fallback_url").takeIf { it.startsWith("https://") } ?: throw Fail("Couldn't find that video")
+            val fallback = rv.optString("fallback_url").takeIf { it.startsWith("https://") }
             val gif = rv.optBoolean("is_gif")
             val info = Info("reddit", title, author, cover, rv.optInt("duration"), if (gif) "gif" else "video")
-            val plain = Src(fallback, "video/mp4", "mp4")
+            val plain = fallback?.let { Src(it, "video/mp4", "mp4") }
             val dash = rv.optString("dash_url").takeIf { it.startsWith("https://") }
-            val parts = if (gif || dash == null) null else runCatching { rdDash(dash) }.getOrNull()
-            return listOf(info to (if (parts?.second != null) Src(parts.first, "video/mp4", "mp4", audio = parts.second, plain = plain) else if (parts != null) Src(parts.first, "video/mp4", "mp4") else plain))
+            // the whole file is enough for a gif; without one, the list of files is read for a gif too
+            val parts = if (dash == null || (gif && plain != null)) null else runCatching { rdDash(dash) }.getOrNull()
+            return listOf(info to when {
+                parts == null -> plain ?: throw Fail("Couldn't find that video")
+                parts.second != null && !gif -> Src(parts.first, "video/mp4", "mp4", audio = parts.second, plain = plain)
+                else -> Src(parts.first, "video/mp4", "mp4")
+            })
         }
         // 2. a gallery: every picture (or moving picture) at its full size
         val meta = p.optJSONObject("media_metadata")

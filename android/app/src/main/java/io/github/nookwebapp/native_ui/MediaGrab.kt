@@ -30,8 +30,9 @@ object MediaGrab {
     class Fail(msg: String) : Exception(msg)
     class Info(val site: String, val title: String, val author: String, val thumb: String?, val dur: Int, val kind: String, val size: Long = 0)
     // one file (picture and sound together), or a picture file with a sound file that are joined on the phone ("audio");
+    // "hls" is a stream (a list of short pieces) that is put together on the phone, see Hls;
     // "plain" is the one-piece file of a lower quality to fall back to when the pieces cannot be joined
-    class Src(val url: String, val mime: String, val ext: String, val headers: Map<String, String> = emptyMap(), val audio: String? = null, val webm: Boolean = false, val plain: Src? = null, val size: Long = 0, val asize: Long = 0, val altAudio: List<YtExtract.Part> = emptyList())
+    class Src(val url: String, val mime: String, val ext: String, val headers: Map<String, String> = emptyMap(), val audio: String? = null, val webm: Boolean = false, val plain: Src? = null, val size: Long = 0, val asize: Long = 0, val altAudio: List<YtExtract.Part> = emptyList(), val hls: Boolean = false)
     // one file of a post (a post can hold several: every one gets its own card)
     class Item(val info: Info, val src: Src)
 
@@ -70,7 +71,7 @@ object MediaGrab {
         }
     }
     // a hard limit for any download
-    private const val MAX_FILE = 2_000_000_000L
+    internal const val MAX_FILE = 2_000_000_000L
     private val still: OkHttpClient = http.newBuilder().followRedirects(false).build()
 
     // the link of a "/media" message: null when the text is not that command, "" when the link is missing
@@ -88,14 +89,14 @@ object MediaGrab {
             .distinctBy { linkKey(it) }.take(60)
     }
     // "/media" or "/audio" typed alone: the links are picked out of the clipboard on the phone. Nothing else of the clipboard is kept or sent: only the
-    // addresses of the sites that can be saved from (YouTube, Instagram, TikTok, X, Reddit), never any other page (a reset link or an address with a secret in it is not one)
+    // addresses of the sites that can be saved from (YouTube, Instagram, TikTok, X, Reddit and the ones of MediaSites), never any other page (a reset link or an address with a secret in it is not one)
     // every "http..." runs to the next space of any kind (a no-break or zero-width one too), the next "http", or the end of the text
     private val CLIP_URL = Regex("https?://[^\\s\\u00A0\\u200B-\\u200D\\u2028\\u2029\\u202F\\u2060\\uFEFF]+?(?=https?://|[\\s\\u00A0\\u200B-\\u200D\\u2028\\u2029\\u202F\\u2060\\uFEFF]|$)", RegexOption.IGNORE_CASE)
     fun clipboardLinks(text: String): List<String> {
         val found = CLIP_URL.findAll(text.take(30_000)).map { it.value }.toList()
         // a link written without "https://" (x.com/...) is still read from the words around it
         val words = text.take(30_000).split(Regex("[\\s\\u00A0\\u200B-\\u200D\\u2028\\u2029\\u202F\\u2060\\uFEFF]+")).filter { !it.contains("://") }
-        return commandLinks("/media " + (found + words).joinToString(" "))?.filter { site(it).let { s -> s != null && s != "web" } }.orEmpty()
+        return commandLinks("/media " + (found + words).joinToString(" "))?.filter { site(it).let { s -> s != null && (s != "web" || MediaSites.known(it)) } }.orEmpty()
     }
     // the marks a link picks up when it is pasted inside a sentence: quotes or brackets around it, a full stop or a comma after it
     // (a closing bracket stays when the link has its own opening one, as some pages do)
@@ -238,7 +239,7 @@ object MediaGrab {
             "instagram" -> igResolve(IG_POST.find(url)!!.let { it.groupValues[1] to it.groupValues[2] })
             "tiktok" -> ttResolve(url)
             "reddit" -> rdResolve(url)
-            "web" -> webResolve(url)
+            "web" -> MediaSites.resolve(url) ?: webResolve(url)
             else -> throw Fail(if (url.startsWith("https://")) "That link is too long" else "Use a link that starts with https://")
         }
     }
@@ -256,7 +257,7 @@ object MediaGrab {
         val dur = IntArray(1)
         // the site's own small picture is a few kilobytes; a frame of the video means reading into the video, which takes seconds: it is
         // only read when there is no picture, or when the length of a video is not known (reading the frame tells it)
-        val needFrame = info.kind == "video" && info.dur <= 0
+        val needFrame = info.kind == "video" && info.dur <= 0 && !src.hls
         val thumb = side.async {
             own ?: (if (needFrame) null else siteThumb?.let { picData(smallPic(it)) }) ?: preview(src, info.kind, dur, siteThumb)
                 ?: siteThumb?.let { picData(smallPic(it)) } ?: siteThumb
@@ -303,6 +304,8 @@ object MediaGrab {
     private suspend fun sizeFor(info: Info, src: Src): Long = kotlinx.coroutines.coroutineScope {
         if (info.size > 0) return@coroutineScope info.size
         if (src.size > 0) return@coroutineScope src.size + src.asize
+        // the address of a stream is its list: how big the video is, nobody says
+        if (src.hls) return@coroutineScope 0L
         val v = async { sizeOf(src.url, src.headers) }
         val a = async { src.audio?.let { sizeOf(it, src.headers) } ?: 0L }
         v.await() + a.await()
@@ -334,6 +337,7 @@ object MediaGrab {
 
     // a small picture (a data address, so it goes with the note) from the file of an item, null when it cannot be read
     private fun preview(src: Src, kind: String, durOut: IntArray? = null, small: String? = null): String? = runCatching {
+        if (src.hls) return@runCatching null
         var bm: android.graphics.Bitmap? = null
         if (kind == "image") {
             // the site's smaller copy of the picture when it has one (the original can be several megabytes)
@@ -373,7 +377,7 @@ object MediaGrab {
     }.getOrNull()
 
     // what kind of file an address holds: its type as the server says it
-    private fun typeOf(url: String): String = runCatching {
+    internal fun typeOf(url: String): String = runCatching {
         http.newCall(Request.Builder().url(url).header("User-Agent", BOT).header("Range", "bytes=0-0").build()).execute().use { it.header("Content-Type").orEmpty() }
     }.getOrDefault("")
 
@@ -385,6 +389,20 @@ object MediaGrab {
             return r.body?.source()?.let { s -> s.request(20_000_000); s.buffer.readUtf8() } ?: ""
         }
     }
+
+    // a page (or a list, or an answer in JSON) and the address it was found at after any redirect
+    internal fun page(url: String, headers: Map<String, String> = emptyMap(), body: String? = null): Pair<String, String> {
+        val b = Request.Builder().url(url).header("User-Agent", DESKTOP)
+        headers.forEach { (k, v) -> b.header(k, v) }
+        if (body != null) b.post(okhttp3.RequestBody.create(null, body))
+        pages.newCall(b.build()).execute().use { r ->
+            if (r.code == 404 || r.code == 410) throw Fail("That link leads to nothing, it may be deleted or private")
+            if (r.code == 401) throw Fail("That one is private")
+            if (!r.isSuccessful) throw Fail("The site answered " + r.code)
+            return r.request.url.toString() to (r.body?.source()?.let { s -> s.request(6_000_000); s.buffer.readUtf8(minOf(s.buffer.size, 6_000_000L)) } ?: "")
+        }
+    }
+    private val pages: OkHttpClient by lazy { http.newBuilder().callTimeout(25, TimeUnit.SECONDS).build() }
 
     // the length of a file without downloading it: the answer to a request of its first byte says how long it is
     internal fun sizeOf(url: String, headers: Map<String, String> = emptyMap()): Long = runCatching {
@@ -670,7 +688,11 @@ object MediaGrab {
         Regex("<meta[^>]+(?:property|name)=\"$key\"[^>]+content=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
             ?: Regex("<meta[^>]+content=\"([^\"]*)\"[^>]+(?:property|name)=\"$key\"", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
 
-    private fun unent(s: String) = s.replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    internal fun unent(s: String) = s.replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+        .replace(Regex("&#(x[0-9a-f]{1,6}|\\d{1,7});", RegexOption.IGNORE_CASE)) { m ->
+            val v = m.groupValues[1]; val c = if (v[0] == 'x' || v[0] == 'X') v.drop(1).toInt(16) else v.toInt()
+            if (c in 32..0x10FFFF && c !in 0xD800..0xDFFF) String(Character.toChars(c)) else ""
+        }.replace("&amp;", "&")
 
     // what a mirror says about a post in its page (the og tags)
     internal fun igFromHtml(html: String, base: String = ""): Pair<Info, Src> {
@@ -963,6 +985,9 @@ object MediaGrab {
         http.newCall(b).execute().use { r ->
             if (!r.isSuccessful) throw Fail("The site answered " + r.code)
             page = r.request.url.toString()
+            // a link that ends at the front page of its own site is one that is gone: the site's logo is not what was asked for
+            fun path(u: String) = runCatching { java.net.URI(u).rawPath.orEmpty().trim('/') }.getOrDefault("")
+            if (path(url).isNotEmpty() && path(page).isEmpty() && host(url) == host(page) && !page.contains("?")) throw Fail("That link leads to nothing, it may be deleted or private")
             val t = r.header("Content-Type").orEmpty().lowercase()
             if (t.startsWith("video/") || t.startsWith("image/") || t.startsWith("audio/")) direct = t
             else html = r.body?.source()?.let { src -> src.request(2_000_000); src.buffer.readUtf8() }.orEmpty()
@@ -984,20 +1009,33 @@ object MediaGrab {
         val author = unent(metaOf(html, "og:site_name").orEmpty()).ifEmpty { host }
         val poster = (metaOf(html, "og:image") ?: metaOf(html, "twitter:image"))?.let(::abs)
         val videos = LinkedHashSet<String>()
+        // the file a page names for search engines comes first: the "video" of the other tags is often only the page of a player
+        Regex("\"contentUrl\"\\s*:\\s*\"([^\"]+)\"").findAll(html).forEach { m -> abs(m.groupValues[1])?.takeIf { Regex("\\.(mp4|webm|mov|m4v|m3u8|gif|jpe?g|png|webp)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(it) }?.let(videos::add) }
         listOf("og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream").forEach { k -> metaOf(html, k)?.let(::abs)?.let(videos::add) }
         Regex("<video[^>]*?\\ssrc=\"([^\"]+)\"", RegexOption.IGNORE_CASE).findAll(html).forEach { m -> abs(m.groupValues[1])?.let(videos::add) }
         Regex("<source[^>]*?\\ssrc=\"([^\"]+)\"[^>]*>", RegexOption.IGNORE_CASE).findAll(html).forEach { m ->
             if (!m.value.contains("type=\"image", true) && !m.value.contains("type=\"audio", true)) abs(m.groupValues[1])?.let(videos::add)
         }
-        Regex("\"contentUrl\"\\s*:\\s*\"([^\"]+)\"").findAll(html).forEach { m -> abs(m.groupValues[1])?.takeIf { Regex("\\.(mp4|webm|mov|m4v|gif|jpe?g|png|webp)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(it) }?.let(videos::add) }
-        // a stream list (m3u8, mpd) cannot be saved as one file
+        val named = Regex("\\.(mp4|webm|mov|m4v|gif|jpe?g|png|webp)(\\?|$)", RegexOption.IGNORE_CASE)
+        val lists = videos.filter { Regex("\\.m3u8(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        // an address that does not say what it holds is asked: a player's page is not a file
         val files = videos.filter { !Regex("\\.(m3u8|mpd)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(it) }.take(10)
+            .filter { f -> named.containsMatchIn(f.substringBefore('#')) || typeOf(f).let { it.startsWith("video/") || it.startsWith("application/octet-stream") } }
+            .distinctBy { it.substringBefore('?').substringAfterLast('/').ifEmpty { it } }
         val out = ArrayList<Pair<Info, Src>>()
         for (f in files) {
             val img = Regex("\\.(gif|jpe?g|png|webp)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(f)
             val ext = Regex("\\.(mp4|webm|mov|m4v|gif|jpe?g|png|webp)(\\?|$)", RegexOption.IGNORE_CASE).find(f)?.groupValues?.get(1)?.lowercase()?.replace("jpeg", "jpg")?.replace("mov", "mp4")?.replace("m4v", "mp4") ?: "mp4"
             out.add(Info("web", title, author, if (img) f else poster, 0, if (img) "image" else "video") to Src(f, if (img) "image/" + ext else if (ext == "webm") "video/webm" else "video/mp4", ext, ref))
         }
+        // no whole file, only a stream: it is put together on the phone
+        if (out.none { it.first.kind == "video" }) lists.firstOrNull()?.let { l ->
+            val s = Hls.open(l, ref)
+            return listOf(Info("web", title, author, poster, s.secs, "video") to Src(s.video, "video/mp4", "mp4", ref, audio = s.audio, hls = true))
+        }
+        // a page about a video whose file was not found: its cover must not pass for the video
+        if (out.isEmpty() && (videos.isNotEmpty() || Regex("^(?:video|music)").containsMatchIn(metaOf(html, "og:type").orEmpty()) || metaOf(html, "twitter:card") == "player" || Regex("\"@type\"\\s*:\\s*\"VideoObject\"").containsMatchIn(html) || Regex("/(?:videos?|reels?|clips?|spotlight)/", RegexOption.IGNORE_CASE).containsMatchIn(page)))
+            throw Fail("Couldn't get the video from that site")
         // no video: the pictures of the page
         if (out.isEmpty()) {
             val pics = LinkedHashSet<String>()
@@ -1273,7 +1311,8 @@ object MediaGrab {
                 val alts = first.altAudio.map { Triple(it.url, it.size, it.webm) }
                 val cands = if (first.audio != null) listOf(Triple(first.audio, first.asize, first.webm)) + alts else alts + listOf(Triple(first.url, first.size, false))
                 var webmUsed = false; var lastErr: Exception? = null; var got = false
-                for ((u, sz0, wb) in cands) {
+                if (first.hls) { Hls.fetch(first.audio ?: first.url, first.headers, part, tmp) { f -> onProgress(0.5f * f) }; got = true }
+                else for ((u, sz0, wb) in cands) {
                     try {
                         got0.set(0)
                         val sz = if (sz0 > 0) sz0 else sizeOf(u, first.headers)
@@ -1333,7 +1372,10 @@ object MediaGrab {
         try {
             // the best quality is two files joined together; if that does not work, the one-piece file of a lower quality is used
             val audio = first.audio
-            if (audio != null) {
+            if (first.hls) {
+                Hls.save(first, tmp, made) { f -> onProgress(0.9f * f) }
+                final = made
+            } else if (audio != null) {
                 try {
                     val v = File(tmp, "v.part"); val a = File(tmp, "a.part")
                     val tick = { n: Long -> val g = got.addAndGet(n); if (info.size > 0) onProgress((g / total * 0.8f).coerceIn(0f, 0.8f)) }
@@ -1364,6 +1406,9 @@ object MediaGrab {
             // a gif is made a real gif file
             val head = ByteArray(16).also { b -> cur.inputStream().use { it.read(b) } }
             val real = sniff(head)
+            // a page, or the cover of a video, never passes for the video
+            if (real == null && String(head, Charsets.ISO_8859_1).trimStart('\uFEFF', ' ', '\r', '\n', '\t', '\u00EF', '\u00BB', '\u00BF').let { it.startsWith("<") || it.startsWith("{") || it.startsWith("#EXTM3U") }) throw Fail("The site sent a page, not a file")
+            if (info.kind == "video" && real?.second?.startsWith("image/") == true && real.first != "gif") throw Fail("The site only gave a picture of that video")
             if (real?.first != "gif" && info.kind == "gif") {
                 val g = runCatching { toGif(cur) }.also { if (it.isFailure) android.util.Log.w("nook", "gif", it.exceptionOrNull()) }
                 val bytes = g.getOrNull()

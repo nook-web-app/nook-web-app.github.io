@@ -48,7 +48,7 @@ private fun startText(link: String) = when (MediaGrab.site(link)) {
 
 // a failure that is an answer (a private post, a post with nothing to save) is not asked again; anything else is
 // (Reddit answers the same way every time: asking again only makes the wait longer)
-private fun final(e: Throwable?) = e?.message.orEmpty().let { m -> m.contains("private") || m.contains("nothing to save") || m.contains("Reddit") }
+private fun final(e: Throwable?) = e?.message.orEmpty().let { m -> m.contains("private") || m.contains("nothing to save") || m.contains("Reddit") || m.contains("protected") || m.contains("signing in") || m.contains("still live") || m.contains("songs") }
 
 fun startMediaBatch(app: AppState, chat: LChat, b: MediaBatch) {
     b.links.forEachIndexed { i, link -> b.waits.add(MediaWait(uid(), i, link).also { it.state = startText(link) }) }

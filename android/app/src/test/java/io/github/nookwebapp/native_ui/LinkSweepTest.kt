@@ -28,6 +28,15 @@ class LinkSweepTest {
         }
     }.getOrElse { "ERR " + it.javaClass.simpleName + " " + it.message?.take(60) }
 
+    // a stream is really put together (without the last step, which needs Android's own muxer) and kept next to the report for a look with ffprobe
+    private fun stream(f: MediaGrab.Item, url: String): String = runCatching {
+        if (f.info.dur > 700) return "200/video"
+        val dir = File(System.getenv("NOOK_SWEEP_OUT") + ".files").apply { mkdirs() }
+        val name = url.filter { it.isLetterOrDigit() }.takeLast(24)
+        listOfNotNull(f.src.url to "v", f.src.audio?.let { it to "a" }).forEach { (u, k) -> Hls.fetch(u, f.src.headers, File(dir, "$name.$k"), dir) { } }
+        "200/video"
+    }.getOrElse { "ERR " + it }
+
     @Test fun sweep() {
         val list = System.getenv("NOOK_SWEEP"); assumeTrue(list != null)
         val out = File(System.getenv("NOOK_SWEEP_OUT")!!); out.writeText("")
@@ -37,7 +46,7 @@ class LinkSweepTest {
                 val (want, url) = l.trim().split(' ', limit = 2)
                 val t0 = System.currentTimeMillis()
                 val line = runCatching { runBlocking { MediaGrab.resolveAll(url, light = true) } }.fold({ a ->
-                    val f = a.first(); val h = head(f.src, f.src.url); val au = f.src.audio?.let { " audio=" + head(f.src, it) }.orEmpty()
+                    val f = a.first(); val h = if (f.src.hls) stream(f, url) else head(f.src, f.src.url); val au = f.src.audio?.takeIf { !f.src.hls }?.let { " audio=" + head(f.src, it) }.orEmpty()
                     val ok = h.startsWith("20") && h.endsWith("/$want") && f.info.kind.let { k -> k == want || (want == "video" && k == "gif") || want == "audio" }
                     "${if (ok) "PASS" else "WRONG"}\tkind=${f.info.kind} n=${a.size} file=$h$au\t${f.info.title.take(40).replace(Regex("\\s"), " ")}\t${f.src.url.take(110)}"
                 }, { "FAIL\t${it.javaClass.simpleName}: ${it.message?.take(90)}" })

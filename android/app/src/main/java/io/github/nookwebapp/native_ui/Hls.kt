@@ -45,7 +45,8 @@ object Hls {
     }
 
     // the best picture this phone plays: H.264, which every phone reads and every gallery shows, before anything else
-    internal fun pick(list: List<Variant>): Variant? {
+    internal fun pick(all: List<Variant>, maxShort: Int = 0): Variant? {
+        val list = if (maxShort <= 0) all else all.filter { minOf(it.w, it.h) <= maxShort }.ifEmpty { all }
         val seen = list.filter { it.w > 0 || it.codecs.isEmpty() || it.codecs.contains("avc", true) || it.codecs.contains("hvc", true) }.ifEmpty { list }
         val avc = seen.filter { it.codecs.isEmpty() || it.codecs.contains("avc", true) }.ifEmpty { seen }
         return avc.filter { DeviceCaps.ok("avc", it.w, it.h, it.fps) }.maxWithOrNull(compareBy({ minOf(it.w, it.h) }, { it.band })) ?: avc.minByOrNull { it.band }
@@ -83,11 +84,11 @@ object Hls {
     }
 
     // the stream behind a list, checked before a card is made for it
-    fun open(url: String, headers: Map<String, String> = emptyMap()): Stream {
+    fun open(url: String, headers: Map<String, String> = emptyMap(), maxShort: Int = 0): Stream {
         val (at, text) = MediaGrab.page(url, headers)
         if (!text.contains("#EXT-X-STREAM-INF")) return Stream(at, null, track(at, text).secs.toInt())
         if (Regex("#EXT-X-SESSION-KEY:(?!.*METHOD=NONE)").containsMatchIn(text)) throw MediaGrab.Fail("That video is protected, it can't be saved")
-        val v = pick(variants(at, text)) ?: throw MediaGrab.Fail("Couldn't read that video")
+        val v = pick(variants(at, text), maxShort) ?: throw MediaGrab.Fail("Couldn't read that video")
         val (vAt, vText) = MediaGrab.page(v.url, headers)
         // some lists name the picture's own list as its sound: both are in the same pieces then
         return Stream(vAt, v.audio.takeIf { it.isNotEmpty() && it.substringBefore('?') != v.url.substringBefore('?') }, track(vAt, vText).secs.toInt())
@@ -110,13 +111,26 @@ object Hls {
                     val f = try { jobs.removeFirst().get() } catch (e: ExecutionException) { throw e.cause ?: e }
                     written += f.length()
                     if (written > MediaGrab.MAX_FILE) throw MediaGrab.Fail("That file is too large")
-                    f.inputStream().use { it.copyTo(out, 1 shl 16) }
+                    f.inputStream().buffered(1 shl 16).use { s -> skipTags(s); s.copyTo(out, 1 shl 16) }
                     f.delete(); room.release()
                     onFraction((i + 1f) / all.size)
                 }
             }
         } finally { pool.shutdownNow() }
     }
+
+    // a piece of bare sound starts with a tag (ID3) that says its time: between two pieces it would end the file for the phone's reader
+    internal fun skipTags(s: java.io.InputStream) {
+        while (true) {
+            s.mark(16)
+            val h = ByteArray(10); var n = 0
+            while (n < 10) { val r = s.read(h, n, 10 - n); if (r < 0) break; n += r }
+            if (n < 10 || h[0] != 'I'.code.toByte() || h[1] != 'D'.code.toByte() || h[2] != '3'.code.toByte()) { s.reset(); return }
+            var left = (h[6].toLong() and 127 shl 21) or (h[7].toLong() and 127 shl 14) or (h[8].toLong() and 127 shl 7) or (h[9].toLong() and 127)
+            while (left > 0) { val k = s.skip(left); if (k > 0) left -= k else if (s.read() < 0) return else left-- }
+        }
+    }
+
     private fun piece(s: Seg, headers: Map<String, String>, to: File): File {
         val h = if (s.len >= 0) headers + ("Range" to "bytes=${s.from}-${s.from + s.len - 1}") else headers
         var last: Exception? = null

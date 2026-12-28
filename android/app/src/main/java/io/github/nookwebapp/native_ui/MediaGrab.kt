@@ -31,8 +31,9 @@ object MediaGrab {
     class Info(val site: String, val title: String, val author: String, val thumb: String?, val dur: Int, val kind: String, val size: Long = 0)
     // one file (picture and sound together), or a picture file with a sound file that are joined on the phone ("audio");
     // "hls" is a stream (a list of short pieces) that is put together on the phone, see Hls;
+    // "stream" is the same video as a stream, for when the site refuses its files;
     // "plain" is the one-piece file of a lower quality to fall back to when the pieces cannot be joined
-    class Src(val url: String, val mime: String, val ext: String, val headers: Map<String, String> = emptyMap(), val audio: String? = null, val webm: Boolean = false, val plain: Src? = null, val size: Long = 0, val asize: Long = 0, val altAudio: List<YtExtract.Part> = emptyList(), val hls: Boolean = false)
+    class Src(val url: String, val mime: String, val ext: String, val headers: Map<String, String> = emptyMap(), val audio: String? = null, val webm: Boolean = false, val plain: Src? = null, val size: Long = 0, val asize: Long = 0, val altAudio: List<YtExtract.Part> = emptyList(), val hls: Boolean = false, val stream: String? = null)
     // one file of a post (a post can hold several: every one gets its own card)
     class Item(val info: Info, val src: Src)
 
@@ -670,8 +671,8 @@ object MediaGrab {
         first.getOrNull()?.let { g ->
             val plain = g.plain?.let { Src(it.url, "video/mp4", "mp4") }
             val v = g.video; val a = g.audio
-            val src = if (v != null && a != null) Src(v.url, if (v.webm) "video/webm" else "video/mp4", if (v.webm) "webm" else "mp4", audio = a.url, webm = v.webm, plain = plain, size = v.size, asize = a.size, altAudio = g.audioAlts)
-                else Src(plain!!.url, plain.mime, plain.ext, altAudio = g.audioAlts)
+            val src = if (v != null && a != null) Src(v.url, if (v.webm) "video/webm" else "video/mp4", if (v.webm) "webm" else "mp4", audio = a.url, webm = v.webm, plain = plain, size = v.size, asize = a.size, altAudio = g.audioAlts, stream = g.stream)
+                else Src(plain!!.url, plain.mime, plain.ext, altAudio = g.audioAlts, stream = g.stream)
             val size = if (v != null && a != null) (if (v.size > 0 && a.size > 0) v.size + a.size else 0L) else g.plain?.size ?: 0L
             return Info("youtube", g.title.ifEmpty { "YouTube video" }, g.author, g.thumb ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg", g.dur, "video", size) to src
         }
@@ -1134,63 +1135,40 @@ object MediaGrab {
         return "$tag$base ${System.currentTimeMillis() % 100000}.$ext"
     }
 
-    // a file in pieces of 2 to 4 MB with eight connections at once: one connection to YouTube is slowed down by the site, pieces are not;
-    // the pieces are written to their place in the file, and a piece that fails is tried three times
-    internal fun fastDownload(src: String, headers: Map<String, String>, to: File, total: Long, onBytes: (Long) -> Unit) {
+    // a file in pieces with twelve connections at once: one connection to YouTube is slowed down by the site, pieces are not;
+    // the pieces are written to their place in the file (see Pieces for what happens when one breaks off or is refused)
+    internal fun fastDownload(src: String, headers: Map<String, String>, to: File, total: Long, renew: Boolean = true, onBytes: (Long) -> Unit) {
         if (total > MAX_FILE) throw Fail("That file is too large")
-        if (total <= 0 || total < 512L shl 10) { download(src, headers, to, onBytes = onBytes); return }
+        val yt = src.contains("googlevideo.com")
+        if (total <= 0 || (!yt && total < 512L shl 10)) { download(src, headers, to, onBytes = onBytes); return }
         // the pieces are smaller for a smaller file, so all the connections have work (one connection alone to YouTube is slowed down,
         // also for a short sound: a song of 4 MB took a minute that way)
         val chunk = if (total < 32L shl 20) maxOf(256L shl 10, (total + 11) / 12) else 4L shl 20
-        val count = ((total + chunk - 1) / chunk).toInt()
-        val next = java.util.concurrent.atomic.AtomicInteger(0)
-        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
-        val yt = src.contains("googlevideo.com")
         java.io.RandomAccessFile(to, "rw").use { raf ->
             raf.setLength(total)
             // each piece writes at its own place in the file (a write at a place is safe from several threads at once)
             val ch = raf.channel
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(12)
-            try {
-                val jobs = (0 until minOf(12, count)).map {
-                    pool.submit {
-                        while (failure.get() == null) {
-                            val i = next.getAndIncrement(); if (i >= count) break
-                            val a = i * chunk; val b = minOf(total - 1, a + chunk - 1)
-                            var ok = false; var last: Throwable? = null
-                            for (t in 0 until 3) {
-                                try {
-                                    // the pieces of YouTube are asked for with the range in the address (that way they are not slowed down)
-                                    val u = if (yt) src + (if (src.contains('?')) "&" else "?") + "range=$a-$b" else src
-                                    val rq = Request.Builder().url(u).header("User-Agent", DESKTOP).apply { headers.forEach { (k, v) -> header(k, v) }; if (!yt) header("Range", "bytes=$a-$b") }.build()
-                                    var wrote = 0L
-                                    try {
-                                        http.newCall(rq).execute().use { r ->
-                                            if (!r.isSuccessful) throw Fail("The download was refused (" + r.code + ")")
-                                            val body = r.body?.source() ?: throw Fail("Nothing came back")
-                                            val buf = ByteArray(256 shl 10)
-                                            while (true) {
-                                                val n = body.read(buf); if (n < 0) break
-                                                // a site that ignores the range sends the whole file: that is not this piece
-                                                if (wrote + n > b - a + 1) throw Fail("A piece came back long")
-                                                val bb = ByteBuffer.wrap(buf, 0, n); var at = a + wrote
-                                                while (bb.hasRemaining()) at += ch.write(bb, at)
-                                                wrote += n; onBytes(n.toLong())
-                                            }
-                                            if (wrote != b - a + 1) throw Fail("A piece came back short")
-                                        }
-                                    } catch (e: Throwable) { onBytes(-wrote); throw e }
-                                    ok = true; break
-                                } catch (e: Throwable) { last = e; if (e is kotlinx.coroutines.CancellationException) break }
-                            }
-                            if (!ok) { failure.compareAndSet(null, last ?: Fail("The download failed")); break }
-                        }
+            Pieces(total, chunk, 12, src, renew = if (yt && renew) YtExtract::renew else null).run { url, a, b, moved ->
+                // the pieces of YouTube are asked for with the range in the address (that way they are not slowed down)
+                val u = if (yt) url + (if (url.contains('?')) "&" else "?") + "range=$a-$b" else url
+                val rq = Request.Builder().url(u).header("User-Agent", DESKTOP).apply { headers.forEach { (k, v) -> header(k, v) }; if (!yt) header("Range", "bytes=$a-$b") }.build()
+                http.newCall(rq).execute().use { r ->
+                    if (r.code == 403 || r.code == 410) throw Pieces.Refused(r.code)
+                    if (!r.isSuccessful) throw Fail("The download was refused (" + r.code + ")")
+                    // a site that ignores the range sends the whole file from its start: that is not this piece
+                    if (!yt && r.code != 206) throw Fail("A piece came back long")
+                    val body = r.body?.source() ?: throw Fail("Nothing came back")
+                    val buf = ByteArray(64 shl 10); var at = a
+                    while (true) {
+                        val n = body.read(buf); if (n < 0) break
+                        if (at + n > b + 1) throw Fail("A piece came back long")
+                        val bb = ByteBuffer.wrap(buf, 0, n)
+                        while (bb.hasRemaining()) at += ch.write(bb, at)
+                        moved(n); onBytes(n.toLong())
                     }
                 }
-                jobs.forEach { it.get() }
-            } finally { pool.shutdownNow() }
+            }
         }
-        failure.get()?.let { throw it }
     }
 
     internal fun download(src: String, headers: Map<String, String>, to: File, limit: Long = MAX_FILE, onBytes: (Long) -> Unit) {
@@ -1358,20 +1336,38 @@ object MediaGrab {
                 // the sound file first, then every other sound file the site offers for it: an address that is refused (403) is not the end
                 val alts = first.altAudio.map { Triple(it.url, it.size, it.webm) }
                 val cands = if (first.audio != null) listOf(Triple(first.audio, first.asize, first.webm)) + alts else alts + listOf(Triple(first.url, first.size, false))
-                var webmUsed = false; var lastErr: Exception? = null; var got = false
+                var webmUsed = false; var lastErr: Exception? = null; var got = false; var asked = false
+                // the bar never goes back when the next file is tried
+                var shown = 0f
+                val bar = { f: Float -> synchronized(got0) { if (f > shown) { shown = f; onProgress(f.coerceAtMost(0.5f)) } } }
                 if (first.hls) { Hls.fetch(first.audio ?: first.url, first.headers, part, tmp) { f -> onProgress(0.5f * f) }; got = true }
                 else for ((u, sz0, wb) in cands) {
                     try {
                         got0.set(0)
                         val sz = if (sz0 > 0) sz0 else sizeOf(u, first.headers)
-                        val tick = { n: Long -> val g = got0.addAndGet(n); if (sz > 0) onProgress((g / sz.toFloat() * 0.5f).coerceIn(0f, 0.5f)) }
+                        val tick = { n: Long -> val g = got0.addAndGet(n); if (sz > 0) bar(g / sz.toFloat() * 0.5f) }
                         // in pieces over several connections; when the site refuses that way, the one plain connection is tried
-                        try { fastDownload(u, first.headers, part, sz, tick) }
-                        catch (e: Fail) { got0.set(0); download(u, first.headers, part, onBytes = tick) }
+                        // (fresh addresses are asked for with the first file only: the others are refused for the same reason)
+                        val fresh = !asked; asked = true
+                        try { fastDownload(u, first.headers, part, sz, fresh, tick) }
+                        catch (e: Fail) {
+                            // YouTube slows one plain connection down to a crawl, and refuses it all the same: the next sound file is tried instead
+                            if (u.contains("googlevideo.com")) throw e
+                            got0.set(0); download(u, first.headers, part, onBytes = tick)
+                        }
                         webmUsed = wb; got = true; break
                     } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; lastErr = e }
                 }
-                if (!got) throw lastErr ?: Fail("The download failed")
+                // every file was refused: the sound of the stream, then the one file of a lower quality
+                if (!got && first.stream != null) try {
+                    val s = Hls.open(first.stream, maxShort = 360)
+                    Hls.fetch(s.audio ?: s.video, emptyMap(), part, tmp) { f -> bar(0.5f * f) }; webmUsed = false; got = true
+                } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                if (!got && first.plain != null) try {
+                    got0.set(0); val sz = sizeOf(first.plain.url, first.plain.headers)
+                    fastDownload(first.plain.url, first.plain.headers, part, sz, false) { n -> val g = got0.addAndGet(n); if (sz > 0) bar(g / sz.toFloat() * 0.5f) }; webmUsed = false; got = true
+                } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                if (!got) throw (if (info.site == "youtube") Fail("YouTube refused that download, try again later") else lastErr ?: Fail("The download failed"))
                 // an mp3 with the title, the artist and the picture of the video (if the phone cannot read the sound, it stays the sound as it came)
                 val wantMp3 = mp3On(ctx)
                 // the cover is the site's own picture at its full size; the card's small copy only when that one cannot be read
@@ -1416,6 +1412,7 @@ object MediaGrab {
         val total = (info.size.takeIf { it > 0 } ?: 1L).toFloat()
         val got = java.util.concurrent.atomic.AtomicLong(0)
         var final: File? = null
+        val streamOut = File(tmp, "stream.mp4")
         var note: String? = null
         try {
             // the best quality is two files joined together; if that does not work, the one-piece file of a lower quality is used
@@ -1430,16 +1427,23 @@ object MediaGrab {
                     // both pieces at once
                     val av = if (first.size > 0) first.size else sizeOf(first.url, first.headers); val aa = if (first.asize > 0) first.asize else sizeOf(audio, first.headers)
                     kotlinx.coroutines.coroutineScope {
-                        val x = async { fastDownload(first.url, first.headers, v, av, tick) }
-                        val y = async { fastDownload(audio, first.headers, a, aa, tick) }
+                        val x = async { fastDownload(first.url, first.headers, v, av, true, tick) }
+                        val y = async { fastDownload(audio, first.headers, a, aa, true, tick) }
                         x.await(); y.await()
                     }
                     onProgress(0.8f); mux(v, a, made, first.webm) { f -> onProgress(0.8f + 0.1f * f) }
                     final = made
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    val plain = first.plain ?: throw e
-                    runCatching { made.delete() }; src = plain; got.set(0)
+                    runCatching { made.delete() }
+                    // the same video as a stream comes from other addresses, then the one file of a lower quality
+                    val streamed = first.stream != null && try {
+                        val s = Hls.open(first.stream, maxShort = maxHeight(q))
+                        val from = (got.get() / total * 0.8f).coerceIn(0f, 0.8f)
+                        Hls.save(Src(s.video, "video/mp4", "mp4", audio = s.audio, hls = true), tmp, streamOut) { f -> onProgress(from + (0.9f - from) * f) }; true
+                    } catch (e2: Exception) { if (e2 is kotlinx.coroutines.CancellationException) throw e2; false }
+                    if (streamed) { src = Src(first.url, "video/mp4", "mp4"); final = streamOut }
+                    else { src = first.plain ?: throw e; got.set(0) }
                 }
             }
             if (final == null) {

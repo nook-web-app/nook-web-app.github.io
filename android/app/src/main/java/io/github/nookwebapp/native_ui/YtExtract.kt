@@ -43,7 +43,14 @@ object YtExtract {
 
     class Part(val url: String, val size: Long, val webm: Boolean)
     // plain: one file with picture and sound together (up to 720p); video and audio: the best picture and sound as two files
-    class Got(val title: String, val author: String, val dur: Int, val thumb: String?, val plain: Part?, val video: Part?, val audio: Part?, val audioAlts: List<Part> = emptyList())
+    class Got(val title: String, val author: String, val dur: Int, val thumb: String?, val plain: Part?, val video: Part?, val audio: Part?, val audioAlts: List<Part> = emptyList(), val stream: String? = null)
+
+    // which video a file of YouTube belongs to (its address does not say), for the last ones that were opened
+    private val videoOf = object : LinkedHashMap<String, String>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>) = size > 64 }
+    private fun of(u: String, k: String) = Regex("[?&]$k=([^&]*)").find(u)?.groupValues?.get(1).orEmpty()
+    private fun remember(info: StreamInfo, id: String) = synchronized(videoOf) {
+        (info.audioStreams + info.videoOnlyStreams + info.videoStreams).filter { it.isUrl }.forEach { s -> of(s.content, "id").takeIf { it.isNotEmpty() }?.let { videoOf[it] = id } }
+    }
 
     private fun sizeOf(item: org.schabi.newpipe.extractor.services.youtube.ItagItem?): Long = item?.contentLength?.takeIf { it > 0 } ?: 0L
 
@@ -55,6 +62,7 @@ object YtExtract {
     fun get(id: String, maxShort: Int): Got {
         init()
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        remember(info, id)
         // the one file with picture and sound together: the site does not always hand it out, the two files below are enough then
         val whole = info.videoStreams.filter { !it.isVideoOnly && it.isUrl && it.format?.mimeType == "video/mp4" }.maxByOrNull { short(it) }
         val plain = whole?.let { Part(it.content, sizeOf(it.itagItem), false) }
@@ -77,6 +85,16 @@ object YtExtract {
         val alts = info.audioStreams.filter { it.isUrl && (it.format?.mimeType == "audio/mp4" || it.format?.mimeType == "audio/webm") && it.content != audio?.url }
             .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> { it.format?.mimeType == "audio/mp4" }.thenByDescending { it.averageBitrate })
             .map { Part(it.content, sizeOf(it.itagItem), it.format?.mimeType == "audio/webm") }.distinctBy { it.url }.take(5)
-        return Got(info.name, info.uploaderName.orEmpty(), info.duration.toInt().coerceAtLeast(0), thumb, plain, video, audio, alts)
+        return Got(info.name, info.uploaderName.orEmpty(), info.duration.toInt().coerceAtLeast(0), thumb, plain, video, audio, alts, info.hlsUrl?.takeIf { it.startsWith("https://") })
+    }
+
+    // a fresh address of the very same file (the same format, size and version of it), null when the site has none any more
+    fun renew(old: String): String? {
+        val id = synchronized(videoOf) { videoOf[of(old, "id")] } ?: return null
+        init()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        remember(info, id)
+        return (info.audioStreams + info.videoOnlyStreams + info.videoStreams).filter { it.isUrl }.map { it.content }
+            .firstOrNull { it != old && of(it, "itag") == of(old, "itag") && of(it, "clen") == of(old, "clen") && of(it, "lmt") == of(old, "lmt") && of(it, "xtags") == of(old, "xtags") }
     }
 }

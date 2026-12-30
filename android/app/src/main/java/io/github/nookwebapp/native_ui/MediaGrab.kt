@@ -37,7 +37,7 @@ object MediaGrab {
     // one file of a post (a post can hold several: every one gets its own card)
     class Item(val info: Info, val src: Src)
 
-    private val X_POST = Regex("^https?://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/([^/?#]+)/status(?:es)?/(\\d{1,20})", RegexOption.IGNORE_CASE)
+    private val X_POST = Regex("^https?://(?:www\\.|mobile\\.|m\\.)?(?:x|twitter|fxtwitter|vxtwitter|fixupx|fixvx)\\.com/(?:i/web|([^/?#]+))/status(?:es)?/(\\d{1,20})", RegexOption.IGNORE_CASE)
     private val IG_POST = Regex("^https?://(?:www\\.)?instagram\\.com/(?:[\\w.]+/)?(p|reel|reels|tv)/([\\w-]+)", RegexOption.IGNORE_CASE)
     // Reddit: a post (comments/<id>), a share link (r/<sub>/s/<code>, it leads to the post), a short link (redd.it/<id>) or a video link (v.redd.it)
     private val RD = Regex("^https?://(?:(?:(?:www|old|new|m|np|amp|sh)\\.)?reddit\\.com/(?:r/[^/\\s]+/(?:comments|s)/|comments/|u(?:ser)?/[^/\\s]+/comments/)|(?:redd\\.it|v\\.redd\\.it)/)\\S+", RegexOption.IGNORE_CASE)
@@ -235,7 +235,7 @@ object MediaGrab {
     }
     private fun rawItemsFresh(url: String, q: String): List<Pair<Info, Src>> {
         return when (site(url)) {
-            "x" -> X_POST.find(url)!!.let { xResolve(it.groupValues[1], it.groupValues[2]) }
+            "x" -> X_POST.find(url)!!.let { xResolve(it.groupValues[1].ifEmpty { "i" }, it.groupValues[2]) }
             "youtube" -> listOf(ytResolve(YT_ID.find(url)!!.groupValues[1], q))
             "instagram" -> igResolve(IG_POST.find(url)!!.let { it.groupValues[1] to it.groupValues[2] })
             "tiktok" -> ttResolve(url)
@@ -457,6 +457,7 @@ object MediaGrab {
     }
 
     // the answer of the open data service: tweet.media.all[] { type, url, thumbnail_url, duration, width, height }, every file of the post
+    // (a post with no file of its own that quotes another one gives the files of the quoted post, in all three readers)
     internal fun xFromFx(j: JSONObject): List<Pair<Info, Src>> {
         val t = j.optJSONObject("tweet") ?: throw Fail("That post could not be read")
         val au = t.optJSONObject("author")
@@ -487,6 +488,7 @@ object MediaGrab {
                 out.add(Info("x", title, "@$handle", v.optString("thumbnail_url").takeIf { it.startsWith("https://") }, v.optDouble("duration", 0.0).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
             }
         }
+        if (out.isEmpty()) t.optJSONObject("quote")?.let { return xFromFx(JSONObject().put("tweet", it)) }
         if (out.isEmpty()) throw Fail("That post has nothing to save")
         return out
     }
@@ -515,6 +517,7 @@ object MediaGrab {
             val ms = it.optJSONObject("video_info")?.optLong("duration_millis") ?: 0L
             out.add(Info("x", title, "@$handle", pic, (ms / 1000).toInt(), if (gif) "gif" else "video") to Src(file, "video/mp4", "mp4"))
         }
+        if (out.isEmpty()) j.optJSONObject("quoted_tweet")?.takeIf { it.has("mediaDetails") }?.let { return xParse(it) }
         // a post with no photo or video of its own but a link with a preview: the big picture of that preview is saved
         if (out.isEmpty()) xCardPic(j)?.let { u -> out.add(Info("x", title, "@$handle", u, 0, "image") to Src(u, "image/jpeg", "jpg")) }
         if (out.isEmpty()) throw Fail("That post has nothing to save")
@@ -577,34 +580,58 @@ object MediaGrab {
 
     // X has no sizes to type: the best file this phone plays is taken (the full size of the video where it can, see xBest)
     private fun xResolve(user: String, id: String): List<Pair<Info, Src>> {
-        // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
-        fun real(e: Throwable?) = e is Fail && e.message?.contains("nothing to save") == true
-        // each try waits at most 12 seconds (a blocked service used to hang for minutes); a service the phone's network cannot
-        // reach is asked again through the app's own server (the relay function)
-        // the phone could not reach the service (no answer, refused, or a page of the network's own in place of the data): the relay can
-        fun blocked(e: Throwable?) = e is java.io.IOException || e is org.json.JSONException || (e is Fail && Regex("answered (403|451|5\\d\\d)").containsMatchIn(e.message.orEmpty()))
         val fx = "https://api.fxtwitter.com/$user/status/$id"
         val syn = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=" + xToken(id)
-        // the other two services are asked at the same time as the first, so a slow or failing first one costs no extra wait
-        val vF = java.util.concurrent.CompletableFuture.supplyAsync({ runCatching { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) } }, xPool)
-        val sF = java.util.concurrent.CompletableFuture.supplyAsync({ runCatching { JSONObject(quickGet(syn)) } }, xPool)
-        // 1. the open data service (its files go up to the full size of the video, 18+ posts too), straight, then through the relay
-        var a = runCatching { xFromFx(JSONObject(quickGet(fx))) }
-        if (blocked(a.exceptionOrNull())) a = runCatching { xFromFx(JSONObject(quickGet(fx, relay = true))) }
-        a.getOrNull()?.let { return it }
-        // 2. a second open service of the same kind (it also reads 18+ posts)
-        val v = vF.get()
-        v.getOrNull()?.let { return it }
-        // 3. the embed data of the post (X hides 18+ posts there, so it is only the last try), straight, then through the relay
-        var sj = sF.get()
-        if (blocked(sj.exceptionOrNull())) sj = runCatching { JSONObject(quickGet(syn, relay = true)) }
-        val b = sj.mapCatching { xParse(it) }
-        b.getOrNull()?.let { got -> return sj.getOrNull()?.let { j -> got.map { xCardDeeper(j, it) } } ?: got }
-        listOf(a, v, b).map { it.exceptionOrNull() }.firstOrNull { real(it) }?.let { throw it }
-        // the services that read 18+ posts fail on some of them for a while (X hides the post from them now and then): the app
-        // keeps asking for a few minutes (see "X is slow" in the chat), so this answer is only for the moment
+        val embed = { relay: Boolean -> JSONObject(quickGet(syn, relay)).let { j -> val got = xParse(j); if (got.size == 1) listOf(xCardDeeper(j, got[0])) else got } }
+        return xRace(xPool, listOf({ xAgain { xFromFx(JSONObject(quickGet(fx))) } }, { xAgain { xFromFx(JSONObject(quickGet(fx, relay = true))) } },
+            { xFromVx(JSONObject(quickGet("https://api.vxtwitter.com/$user/status/$id"))) }, { embed(false) }, { embed(true) }))
+    }
+
+    // the open data service now and then says that a post does not exist and gives it when asked again a moment later: such a "no" only
+    // counts when it comes four times
+    internal fun <T> xAgain(pause: Long = 300L, ask: () -> T): T {
+        for (n in 1..3) try { return ask() } catch (e: Fail) {
+            if (!Regex("answered (404|429|5\\d\\d)").containsMatchIn(e.message.orEmpty())) throw e
+            Thread.sleep(pause * n)
+        }
+        return ask()
+    }
+
+    // the readers of an X post, all under way at once instead of one after the other: 0 the open data service (its files go up to the full
+    // size of the video, 18+ posts too), 1 the same through the app's own server (the relay), 2 a second open service, 3 X's embed data
+    // (X hides 18+ posts there), 4 the same through the relay. The relay is only asked when the phone cannot reach the service itself, or
+    // when no answer came after `slow` milliseconds. The first service has until then to answer; after that any reader with files is taken.
+    internal fun <T> xRace(pool: java.util.concurrent.Executor, readers: List<() -> T>, slow: Long = 2_500L, limit: Long = 16_000L): T {
+        // the phone could not reach the service (no answer, refused, or a page of the network's own in place of the data): the relay can
+        fun blocked(e: Throwable?) = e is java.io.IOException || e is org.json.JSONException || (e is Fail && Regex("answered (403|451|5\\d\\d)").containsMatchIn(e.message.orEmpty()))
+        val done = java.util.concurrent.LinkedBlockingQueue<Pair<Int, Result<T>>>()
+        val results = arrayOfNulls<Result<T>>(readers.size)
+        val started = HashSet<Int>()
+        fun start(i: Int) { if (started.add(i)) pool.execute { done.add(i to runCatching { readers[i]() }) } }
+        val t0 = System.nanoTime()
+        fun ms() = (System.nanoTime() - t0) / 1_000_000
+        start(0); start(2); start(3)
+        while (true) {
+            val late = ms() >= slow
+            if (late) { if (results[0] == null) start(1); if (results[3] == null) start(4) }
+            // the open data service first, by either way; another reader once that one failed or is late
+            listOf(0, 1).firstNotNullOfOrNull { results[it]?.takeIf { r -> r.isSuccess } }?.let { return it.getOrThrow() }
+            if (late || listOf(0, 1).all { it !in started || results[it] != null }) results.firstOrNull { it?.isSuccess == true }?.let { return it.getOrThrow() }
+            if (started.all { results[it] != null } || ms() >= limit) break
+            val (i, r) = done.poll(if (late) maxOf(1L, limit - ms()) else maxOf(1L, slow - ms()), TimeUnit.MILLISECONDS) ?: continue
+            results[i] = r
+            if (i == 0 && blocked(r.exceptionOrNull())) start(1)
+            if (i == 3 && blocked(r.exceptionOrNull())) start(4)
+        }
+        val errs = results.map { it?.exceptionOrNull() }
+        // "the post has nothing to save" is an answer; anything else (busy, too many links at once, no answer) is only a failed try
+        errs.firstOrNull { it is Fail && it.message?.contains("nothing to save") == true }?.let { throw it }
+        val first = (errs[0]?.message + " " + errs[1]?.message)
+        if (first.contains("answered 401")) throw Fail("That account is private")
+        // the services that read 18+ posts fail on some of them for a while (X hides the post from them now and then): the app keeps
+        // asking for a few minutes (see MediaWait), so this answer is only for the moment
         // the open service says the post does not exist (a deleted post or a suspended account answer like this, and so do some 18+ posts): shorter retries
-        if (a.exceptionOrNull()?.message.orEmpty().contains("404")) throw Fail("X can't find that post, it may be deleted or its account suspended")
+        if (first.contains("answered 404")) throw Fail("X can't find that post, it may be deleted or its account suspended")
         throw Fail("X is slow with this post")
     }
 
@@ -624,14 +651,21 @@ object MediaGrab {
         }
     }
     // X's file servers: tried once (a quarter of a megabyte within 5 seconds); when the phone's network blocks them the files go
-    // through the relay, for half an hour before the next try
+    // through the relay, for ten minutes before the next try. Several downloads at once share one try
     @Volatile private var xDirect: Pair<Long, Boolean>? = null
+    private val xProbe = Any()
+    private fun xKnown(): Boolean? = xDirect?.takeIf { (t, ok) -> System.currentTimeMillis() - t < (if (ok) 30 else 10) * 60_000L }?.second
     private fun xFiles(list: List<Pair<Info, Src>>): List<Pair<Info, Src>> {
         val first = list.firstOrNull()?.second?.url ?: return list
-        val ok = xDirect?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000L }?.second ?: runCatching {
-            val rq = Request.Builder().url(first).header("User-Agent", DESKTOP).header("Range", "bytes=0-262143").build()
-            http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build().newCall(rq).execute().use { r -> r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0 }
-        }.getOrDefault(false).also { xDirect = System.currentTimeMillis() to it }
+        val ok = xKnown() ?: synchronized(xProbe) {
+            xKnown() ?: runCatching {
+                val rq = Request.Builder().url(first).header("User-Agent", DESKTOP).header("Range", "bytes=0-262143").build()
+                http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build().newCall(rq).execute().use { r ->
+                    // a file that is gone says nothing about the network: the server answered
+                    r.code == 404 || r.code == 410 || (r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0)
+                }
+            }.getOrDefault(false).also { xDirect = System.currentTimeMillis() to it }
+        }
         if (ok) return list
         val tok = kotlinx.coroutines.runBlocking { Sb.token() } ?: return list
         val hd = mapOf("apikey" to SB_KEY, "Authorization" to "Bearer $tok", "x-region" to "eu-central-1")
@@ -661,6 +695,7 @@ object MediaGrab {
                 }
             }
         }
+        if (out.isEmpty()) j.optJSONObject("qrt")?.let { return xFromVx(it) }
         if (out.isEmpty()) throw Fail("That post has nothing to save")
         return out
     }

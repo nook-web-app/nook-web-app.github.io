@@ -78,8 +78,29 @@ av1.m3u8"""))!!
         assertEquals(listOf("https://i.redd.it/aaaaaaaa11.jpg", "https://i.redd.it/bbbbbbbb22.png"), many.map { it.second.url })
     }
 
+    @Test fun redditEmbedOf18PlusPosts() {
+        val (p, list) = MediaGrab.rdFromEmbed(embed("https://v.redd.it/zaso", "video", true, "<shreddit-player src=\"https://v.redd.it/zaso/HLSPlaylist.m3u8?a=1\">"), "abc123")!!
+        assertEquals("https://v.redd.it/zaso/HLSPlaylist.m3u8?a=1", list)
+        assertEquals("https://v.redd.it/zaso/DASHPlaylist.mpd", p.getJSONObject("media").getJSONObject("reddit_video").getString("dash_url"))
+        val one = MediaGrab.rdParse(MediaGrab.rdFromEmbed(embed("https://i.redd.it/jeuusd992wd41.png", "image", true, ""), "abc123")!!.first)
+        assertEquals("https://i.redd.it/jeuusd992wd41.png", one.single().second.url)
+        // the blurred small copy is never the preview
+        val many = MediaGrab.rdParse(MediaGrab.rdFromEmbed(embed("https://www.reddit.com/gallery/abc123", "gallery", true,
+            "<img src=\"https://preview.redd.it/a-v0-aaaaaaaa11.jpg?width=640&amp;blur=40&amp;s=1\">"), "abc123")!!.first)
+        assertEquals("https://i.redd.it/aaaaaaaa11.jpg", many.single().second.url); assertEquals("https://i.redd.it/aaaaaaaa11.jpg", many.single().first.thumb)
+    }
+
+    // a page saved from Reddit itself (NOOK_RD_PAGE is the file, NOOK_RD_ID the post)
+    @Test fun redditSavedPage() {
+        val f = System.getenv("NOOK_RD_PAGE"); org.junit.Assume.assumeTrue(f != null)
+        val (p, list) = MediaGrab.rdFromEmbed(java.io.File(f!!).readText(), System.getenv("NOOK_RD_ID"))!!
+        println("SAVED " + p.getString("title") + " | " + p.getString("author") + " | " + p.optJSONObject("media") + " | " + list)
+        assertNotNull(list)
+    }
+
     @Test fun redditEmbedThatIsNotForEveryoneOrIsGone() {
-        fails("signing in") { MediaGrab.rdFromEmbed(embed("https://v.redd.it/x", "video", true, ""), "abc123") }
+        fails("signing in") { MediaGrab.rdFromEmbed(embed("", "video", true, ""), "abc123") }
+        fails("pictures") { MediaGrab.rdFromEmbed(embed("https://www.reddit.com/gallery/abc123", "gallery", true, ""), "abc123") }
         assertNull(MediaGrab.rdFromEmbed("<shreddit-app-attrs pageType=\"page_not_found\">", "abc123"))
     }
 }

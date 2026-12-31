@@ -935,10 +935,13 @@ object MediaGrab {
     }
     @Volatile private var rdRefused = 0L
     // the page Reddit makes for showing a post on other sites; it answers where the open JSON is refused
-    private fun rdEmbed(post: String, id: String): List<Pair<Info, Src>> {
+    private fun rdEmbed(post: String, id: String, deeper: Boolean = true): List<Pair<Info, Src>> {
         val at = Regex("reddit\\.com/(r|u|user)/([\\w.-]+)/comments/", RegexOption.IGNORE_CASE).find(post)?.let { m -> (if (m.groupValues[1].equals("r", true)) "r/" else "user/") + m.groupValues[2] + "/" }.orEmpty()
         val html = page("https://embed.reddit.com/${at}comments/$id/").second
         val (p, list) = rdFromEmbed(html, id) ?: throw Fail("That Reddit post is gone or private")
+        // a crosspost names the post it came from: the files are there (one step only, so two posts can never lead to each other for ever)
+        val from = p.optString("url")
+        RD_ID.find(from)?.groupValues?.get(1)?.takeIf { deeper && !it.equals(id, true) }?.let { return rdEmbed(from, it, false) }
         return try { rdParse(p) } catch (e: Fail) {
             // the list of the video's files did not answer: the stream the embed itself plays
             if (list == null || e.message != "Couldn't find that video") throw e
@@ -950,8 +953,9 @@ object MediaGrab {
     internal fun rdFromEmbed(html: String, id: String): Pair<JSONObject, String?>? {
         val d = Regex("<shreddit-screenview-data[^>]*?\\sdata=\"([^\"]*)\"").findAll(html).mapNotNull { runCatching { JSONObject(unent(it.groupValues[1])).optJSONObject("post") }.getOrNull() }
             .firstOrNull { it.optString("id") == "t3_$id" } ?: return null
-        if (d.optBoolean("nsfw")) throw Fail("Reddit only shows that one after signing in")
+        // an 18+ post names its files here like any other post; only one that names nothing is held back
         val link = d.optString("url")
+        if (link.isEmpty() && d.optBoolean("nsfw")) throw Fail("Reddit only shows that one after signing in")
         val title = Regex("<h1[^>]*>(.*?)</h1>", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.let(::unent)?.trim().orEmpty()
         val p = JSONObject().put("title", title).put("url", link).put("author", Regex("reddit\\.com/user/([\\w-]+)/").find(html)?.groupValues?.get(1).orEmpty())
         val player = Regex("<shreddit-player\\b[^>]*>").find(html)?.value.orEmpty()
@@ -966,8 +970,12 @@ object MediaGrab {
             val items = org.json.JSONArray(); val meta = JSONObject()
             Regex("https://(?:preview|i)\\.redd\\.it/(?:[\\w%-]+-v0-)?(\\w{8,})\\.(jpe?g|png|webp|gif)").findAll(html).distinctBy { it.groupValues[1] }.take(20).forEach { m ->
                 items.put(JSONObject().put("media_id", m.groupValues[1]))
-                meta.put(m.groupValues[1], JSONObject().put("m", "image/" + m.groupValues[2].replace("jpeg", "jpg")).put("s", JSONObject().put("u", unent(html.substring(m.range.first).substringBefore('"').substringBefore(' ')))))
+                // the small copy is the preview, unless it is the blurred one of an 18+ post (the full picture is shown then)
+                val small = unent(html.substring(m.range.first, minOf(html.length, m.range.first + 1000)).substringBefore('"').substringBefore(' '))
+                val s = JSONObject().apply { if (!small.contains("blur=")) put("u", small) }
+                meta.put(m.groupValues[1], JSONObject().put("m", "image/" + m.groupValues[2].replace("jpeg", "jpg")).put("s", s))
             }
+            if (items.length() == 0) throw Fail("Reddit didn't show the pictures of that post")
             p.put("gallery_data", JSONObject().put("items", items)).put("media_metadata", meta)
         }
         return p to of("src")?.takeIf { it.contains(".m3u8") }

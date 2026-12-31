@@ -1183,15 +1183,17 @@ object MediaGrab {
     internal fun fastDownload(src: String, headers: Map<String, String>, to: File, total: Long, renew: Boolean = true, onBytes: (Long) -> Unit) {
         if (total > MAX_FILE) throw Fail("That file is too large")
         val yt = src.contains("googlevideo.com")
-        if (total <= 0 || (!yt && total < 512L shl 10)) { download(src, headers, to, onBytes = onBytes); return }
+        if (total <= 0 || (!yt && total < 512L shl 10)) { Wire.steady { download(src, headers, to, onBytes = onBytes) }; return }
         // the pieces are smaller for a smaller file, so all the connections have work (one connection alone to YouTube is slowed down,
         // also for a short sound: a song of 4 MB took a minute that way)
         val chunk = if (total < 32L shl 20) maxOf(256L shl 10, (total + 11) / 12) else 4L shl 20
-        java.io.RandomAccessFile(to, "rw").use { raf ->
+        // what an earlier try brought (it broke off, or the app was closed) is kept: only the rest is fetched
+        Partial(to, total, chunk, src).use { part -> java.io.RandomAccessFile(to, "rw").use { raf ->
             raf.setLength(total)
+            if (part.had > 0) onBytes(part.had)
             // each piece writes at its own place in the file (a write at a place is safe from several threads at once)
             val ch = raf.channel
-            Pieces(total, chunk, 12, src, renew = if (yt && renew) YtExtract::renew else null).run { url, a, b, moved ->
+            Pieces(total, chunk, 12, src, at = part.at, saved = part::saved, renew = if (yt && renew) YtExtract::renew else null).run { url, a, b, moved ->
                 // the pieces of YouTube are asked for with the range in the address (that way they are not slowed down)
                 val u = if (yt) url + (if (url.contains('?')) "&" else "?") + "range=$a-$b" else url
                 val rq = Request.Builder().url(u).header("User-Agent", DESKTOP).apply { headers.forEach { (k, v) -> header(k, v) }; if (!yt) header("Range", "bytes=$a-$b") }.build()
@@ -1211,7 +1213,7 @@ object MediaGrab {
                     }
                 }
             }
-        }
+        } }
     }
 
     internal fun download(src: String, headers: Map<String, String>, to: File, limit: Long = MAX_FILE, onBytes: (Long) -> Unit) {
@@ -1220,6 +1222,7 @@ object MediaGrab {
             if (!r.isSuccessful) throw Fail("The download was refused (" + r.code + ")")
             val body = r.body ?: throw Fail("Nothing came back")
             if (body.contentLength() > limit) throw Fail("That file is too large")
+            Partial.forget(to)
             to.outputStream().use { o ->
                 val buf = ByteArray(64 * 1024); var got = 0L
                 body.byteStream().use { i -> while (true) { val n = i.read(buf); if (n < 0) break; got += n; if (got > limit) throw Fail("That file is too large"); o.write(buf, 0, n); onBytes(n.toLong()) } }
@@ -1362,14 +1365,30 @@ object MediaGrab {
     suspend fun save(ctx: Context, url: String, q: String, index: Int, cover: String? = null, folder: String = "", onProgress: (Float) -> Unit): Saved = withContext(Dispatchers.IO) {
         // only the file to save is worked out (no picture is made for the others)
         val folder = folder.ifEmpty { defaultFolder(ctx, q == "audio") }
-        val all = rawItems(url, q)
+        if (!Wire.await()) throw java.io.IOException("no connection")
+        val all = Wire.steady { rawItems(url, q) }
         val pick = all.getOrNull(index.coerceIn(0, all.size - 1))?.let(::route) ?: throw Fail("That post has nothing to save")
-        val item = Item(Info(pick.first.site, pick.first.title, pick.first.author, pick.first.thumb, pick.first.dur, pick.first.kind, sizeFor(pick.first, pick.second)), pick.second)
-        val info = item.info; val first = item.src
         val root = File(ctx.cacheDir, "media").apply { mkdirs() }
         // every download has its own folder, so two at once (or an old one) never touch each other's files
-        root.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 6 * 3600_000L) runCatching { it.deleteRecursively() } }
-        val tmp = File(root, "d" + System.nanoTime()).apply { mkdirs() }
+        root.listFiles()?.forEach { if (it.name !in working && System.currentTimeMillis() - it.lastModified() > (if (it.name.startsWith("r")) 24 else 6) * 3600_000L) runCatching { it.deleteRecursively() } }
+        // the folder is named after the file, so a download that broke off (or whose app was closed) finds what it already has
+        val mine = workName(url, q, index).takeIf { working.add(it) }
+        val tmp = File(root, mine ?: ("d" + System.nanoTime())).apply { mkdirs() }
+        try { saveIn(ctx, url, q, folder, cover, tmp, pick, onProgress).also { runCatching { tmp.deleteRecursively() } } }
+        catch (e: Throwable) {
+            // stopped by the person, or a full phone: nothing is kept
+            if (mine == null || e is kotlinx.coroutines.CancellationException || Wire.full(e) || !Partial.any(tmp)) runCatching { tmp.deleteRecursively() }
+            throw e
+        } finally { mine?.let { working.remove(it) } }
+    }
+    private val working = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun workName(url: String, q: String, index: Int) = "r" + Crypto.sha1Hex(linkKey(url) + "|" + q + "|" + index).lowercase()
+    // whether a part of this file is already on the phone
+    fun begun(ctx: Context, url: String, q: String, index: Int): Boolean = Partial.any(File(File(ctx.cacheDir, "media"), workName(url, q, index)))
+
+    private suspend fun saveIn(ctx: Context, url: String, q: String, folder: String, cover: String?, tmp: File, pick: Pair<Info, Src>, onProgress: (Float) -> Unit): Saved = withContext(Dispatchers.IO) {
+        val item = Item(Info(pick.first.site, pick.first.title, pick.first.author, pick.first.thumb, pick.first.dur, pick.first.kind, sizeFor(pick.first, pick.second)), pick.second)
+        val info = item.info; val first = item.src
         val made = File(tmp, "out." + (if (first.audio != null && first.webm) "webm" else "mp4"))
         if (q == "audio") {
             val got0 = java.util.concurrent.atomic.AtomicLong(0)
@@ -1449,7 +1468,7 @@ object MediaGrab {
                 }
                 onProgress(1f)
                 return@withContext Saved(result, if (made.isSuccess) "mp3 saved in " + place.third else if (!wantMp3) "Saved in " + place.third else "Saved as m4a in " + place.third + ", an mp3 could not be made")
-            } finally { runCatching { tmp.deleteRecursively() } }
+            } finally { runCatching { File(tmp, "sound.mp3").delete() } }
         }
         var src = first
         val total = (info.size.takeIf { it > 0 } ?: 1L).toFloat()
@@ -1537,6 +1556,6 @@ object MediaGrab {
             }
             onProgress(1f)
             Saved(result, note ?: if (folder.isNotEmpty()) "Saved in " + place.third else null)
-        } finally { runCatching { tmp.deleteRecursively() } }
+        } finally { runCatching { made.delete(); streamOut.delete() } }
     }
 }

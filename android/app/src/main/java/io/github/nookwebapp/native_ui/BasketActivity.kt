@@ -12,7 +12,10 @@ class BasketActivity : Activity() {
         super.onCreate(savedInstanceState)
         val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
         val links = MediaGrab.clipboardLinks(text)
-        if (links.isEmpty()) Toast.makeText(this, "No link to save here", Toast.LENGTH_SHORT).show() else LinkBasket.add(applicationContext, links)
+        if (links.isEmpty()) Toast.makeText(this, "No link to save here", Toast.LENGTH_SHORT).show() else {
+            val left = LinkBasket.add(applicationContext, links)
+            if (left > 0) Toast.makeText(this, if (left == 1) "The link basket is full, that link was not kept" else "The link basket is full, $left links were not kept", Toast.LENGTH_LONG).show()
+        }
         finish()
     }
 }

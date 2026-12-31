@@ -531,26 +531,49 @@ fun LinksScreen() {
     val c = LocalNook.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    var links by remember { mutableStateOf(LinkBasket.get(ctx)) }
+    val book = remember(LinkBasket.version) { LinkBasket.book(ctx) }
+    BasketPage(book.entries, book.recent, LinkBasket::reading, { LinkBasket.remove(ctx, it) }, { LinkBasket.clear(ctx) },
+        { if (!LinkBasket.putBack(ctx, it)) app.say("The link basket is full") })
+}
+
+@Composable
+internal fun BasketPage(entries: List<BasketBook.Entry>, recent: List<BasketBook.Past>, reading: (String) -> Boolean, onRemove: (String) -> Unit, onClear: () -> Unit, onPutBack: (String) -> Unit) {
+    val app = LocalApp.current
+    val c = LocalNook.current
+    val links = entries.map { it.u }
     Page({ Bar("Link basket", { BackBtn() }) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
             if (links.isEmpty()) item { Empty("basket", "Nothing here yet. Share a link from X, YouTube, Instagram, TikTok, Facebook, Threads or another video app to \"Nook link basket\" and it waits here until you type /media or /audio in a chat.") }
             else {
-                item { Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { T("Type /media or /audio alone in a chat to download these " + links.size + (if (links.size == 1) " link." else " links."), Fs.sm, color = c.muted) } }
-                items(links, key = { it }) { l ->
+                item { Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { T("Type /media or /audio alone in a chat to download these " + links.size + (if (links.size == 1) " link." else " links.") + " A link leaves the basket when its card is in the chat.", Fs.sm, color = c.muted) } }
+                items(entries, key = { it.u }) { e ->
+                    val l = e.u; val now = reading(l)
                     // the card of the link (picture, title, site) like in a post; a tap on it opens the link
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                         LinkCard(l)
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.weight(1f)) { T(MediaGrab.domain(MediaGrab.site(l) ?: "web", l), Fs.xs, color = c.muted, maxLines = 1) }
-                            Pill("Remove", Btn.Ghost, small = true) { LinkBasket.remove(ctx, l); links = LinkBasket.get(ctx) }
+                            Box(Modifier.weight(1f)) { T(if (now) "Being read now" else e.why.ifEmpty { MediaGrab.domain(MediaGrab.site(l) ?: "web", l) }, Fs.xs, color = if (!now && e.why.isNotEmpty()) c.fg else c.muted, maxLines = 2) }
+                            if (!now) Pill("Remove", Btn.Ghost, small = true) { onRemove(l) }
                         }
                     }
                 }
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Pill("Copy all", Btn.Ghost) { app.clipboard(links.joinToString("\n")) }
-                        Pill("Clear all", Btn.Ghost) { LinkBasket.clear(ctx); links = emptyList() }
+                        Pill("Clear all", Btn.Ghost) { onClear() }
+                    }
+                }
+            }
+            // what left the basket in the last week: plain rows, so a long list costs an old phone nothing
+            if (recent.isNotEmpty()) {
+                item { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp)) { T("Recently used, kept for 7 days", Fs.sm, color = c.muted) } }
+                items(recent, key = { "r " + it.u }) { p ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            T(MediaGrab.siteName(MediaGrab.site(p.u) ?: "web", p.u), Fs.base)
+                            T(p.u.removePrefix("https://").removePrefix("www."), Fs.xs, color = c.muted, maxLines = 1)
+                        }
+                        Pill("Put back", Btn.Ghost, small = true) { onPutBack(p.u) }
                     }
                 }
             }

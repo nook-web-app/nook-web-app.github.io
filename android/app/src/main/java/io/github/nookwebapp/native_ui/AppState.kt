@@ -367,7 +367,10 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val saveIo = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var saveJob: Job? = null
-    fun persist() {
+    // then: runs once the file with this change in it is really written (several changes close together share one write)
+    private val afterSave = ArrayList<() -> Unit>()
+    fun persist(then: (() -> Unit)? = null) {
+        then?.let { afterSave.add(it) }
         saveJob?.cancel()
         // the copy is made on the main thread, where everything it reads is changed (so it can never meet a change half
         // way), a moment after the last change; only writing the file happens on a background thread
@@ -381,7 +384,11 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
     fun saveNow() { saveJob?.cancel(); writeState() }
     private fun writeState() {
         val txt = runCatching { store.toJson().toString() }.getOrNull() ?: return
-        saveIo.launch { store.filesDir?.let { d -> java.io.File(d, "state.json.tmp").apply { writeText(txt) }.renameTo(java.io.File(d, "state.json")) } }
+        val then = afterSave.toList(); afterSave.clear()
+        saveIo.launch {
+            val ok = runCatching { store.filesDir?.let { d -> java.io.File(d, "state.json.tmp").apply { writeText(txt) }.renameTo(java.io.File(d, "state.json")) } ?: true }.getOrDefault(false)
+            if (ok) then.forEach { it() } else if (then.isNotEmpty()) scope.launch { afterSave.addAll(0, then) }
+        }
     }
 
     // ---- what the web app's post functions do ----

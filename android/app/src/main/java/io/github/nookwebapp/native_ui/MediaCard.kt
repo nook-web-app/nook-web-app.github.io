@@ -28,13 +28,13 @@ class MediaDl {
     // "Open" at once instead of being downloaded twice; a file deleted from the phone since then can be downloaded again
     private fun linkKey(card: org.json.JSONObject?): String? = card?.optString("u")?.takeIf { it.isNotEmpty() }?.let { "L|" + MediaGrab.linkKey(it) + "|" + card.optInt("n") + "|" + card.optString("q") }
     fun saved(ctx: android.content.Context, id: String, card: org.json.JSONObject? = null): String? {
-        state[id]?.saved?.let { return it }
         val p = ctx.getSharedPreferences("mdl", 0)
-        p.getString(id, null)?.let { return it }
-        val u = linkKey(card)?.let { p.getString(it, null) } ?: return null
-        val there = runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(u), "r")?.use { true } ?: false }.getOrDefault(false)
-        return if (there) u else null
+        val u = state[id]?.saved ?: p.getString(id, null) ?: linkKey(card)?.let { p.getString(it, null) } ?: return null
+        return u.takeIf { there(ctx, it) }
     }
+    // false once the file was deleted from the phone: its card offers the download again
+    private fun there(ctx: android.content.Context, uri: String): Boolean = try { ctx.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false }
+        catch (e: SecurityException) { true } catch (e: Exception) { false }
     fun keep(ctx: android.content.Context, id: String, uri: String, card: org.json.JSONObject? = null) {
         ctx.getSharedPreferences("mdl", 0).edit().putString(id, uri).apply { linkKey(card)?.let { putString(it, uri) } }.apply()
     }
@@ -54,6 +54,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
     val shape = RoundedCornerShape(Rad.bubble)
     val st = app.mdl.state[m.id]
     val saved = remember(m.id, st?.saved) { ctx?.let { app.mdl.saved(it, m.id, card) } }
+    val begun = remember(m.id, st?.error) { saved == null && ctx != null && MediaGrab.begun(ctx, card.optString("u"), card.optString("q"), card.optInt("n")) }
     val busy = st != null && st.saved == null && st.error == null
     val of = if (card.optInt("c") > 1) (card.optInt("n") + 1).toString() + "/" + card.optInt("c") else ""
     val meta = listOf(MediaGrab.siteName(card.optString("s"), card.optString("u")), of, clock(card.optInt("d")), MediaGrab.sizeText(card.optLong("z"))).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -73,6 +74,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
             val label = when {
                 busy -> if (st!!.progress > 0f) "Downloading " + (st.progress * 100).toInt() + "%" else "Downloading..."
                 saved != null -> "Open"
+                begun -> "Continue"
                 st?.error != null -> "Try again"
                 card.optString("q") == "audio" -> "Download audio"
                 else -> "Download"
@@ -80,6 +82,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
             Pill(label, Btn.Pri, small = true, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 ctx ?: return@Pill
                 if (saved != null && st?.error == null) {
+                    if (app.mdl.saved(ctx, m.id, card) == null) { app.mdl.state[m.id] = MediaDl.St(0f, null, "That file is not on this phone anymore"); return@Pill }
                     runCatching { openFile(ctx, Uri.parse(saved), if (card.optString("q") == "audio") "audio" else card.optString("k")) }.onFailure { app.say("It's in your gallery") }
                 } else {
                     app.mdl.state[m.id] = MediaDl.St(0f, null, null)
@@ -88,7 +91,7 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                     val key = m.id
                     val index = card.optInt("n")
                     val job = MediaDl.scope.launch {
-                        var checked = 0L
+                        var checked = 0L; val top = FloatArray(1)
                         try {
                             val got = Keep.download(ctx, key, title) {
                                 Keep.progress(ctx, key, title, 0)
@@ -96,7 +99,9 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                                     // the message was deleted while it downloads: the download stops and its notification goes
                                     val now = System.currentTimeMillis()
                                     if (now - checked > 700) { checked = now; if (!app.mdl.exists(app, key)) throw kotlinx.coroutines.CancellationException("deleted") }
-                                    app.mdl.state[key] = MediaDl.St(p, null, null); Keep.progress(ctx, key, title, (p * 100).toInt())
+                                    // (several pieces report at once, and another file may be tried: the number only ever grows)
+                                    val shown = synchronized(top) { top[0] = maxOf(top[0], p); top[0] }
+                                    app.mdl.state[key] = MediaDl.St(shown, null, null); Keep.progress(ctx, key, title, (shown * 100).toInt())
                                 }
                             }
                             app.mdl.keep(ctx, key, got.uri.toString(), card)
@@ -105,8 +110,8 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             app.mdl.state.remove(key)
                         } catch (e: Exception) {
-                            app.mdl.state[key] = MediaDl.St(0f, null, e.message ?: "failed")
-                            app.say(if (e is MediaGrab.Fail) e.message ?: "Couldn't save it" else "Couldn't save it, try again")
+                            app.mdl.state[key] = MediaDl.St(0f, null, Wire.why(e))
+                            app.say(Wire.why(e))
                         } finally { Keep.clear(ctx, key); MediaDl.jobs.remove(key) }
                     }
                     MediaDl.jobs[key] = job

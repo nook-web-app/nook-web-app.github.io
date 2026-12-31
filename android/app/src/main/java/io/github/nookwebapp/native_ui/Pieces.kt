@@ -8,7 +8,8 @@ import java.util.concurrent.atomic.AtomicReference
 // A file fetched in pieces by several connections at once. What has arrived is never thrown away: a piece that breaks off goes on where
 // it stopped, and when the site refuses the address of the file, a fresh address of the same file is asked for and the rest comes from there.
 internal class Pieces(private val total: Long, private val chunk: Long, private val workers: Int, first: String,
-                      private val pause: Long = 500L, private val renew: ((String) -> String?)? = null) {
+                      private val pause: Long = 500L, private val at: LongArray? = null, private val saved: (piece: Int, at: Long) -> Unit = { _, _ -> },
+                      private val renew: ((String) -> String?)? = null) {
     // the site said no to the address itself (it ran out, or it is not accepted any more)
     class Refused(val code: Int) : Exception()
 
@@ -42,21 +43,27 @@ internal class Pieces(private val total: Long, private val chunk: Long, private 
 
     private fun piece(i: Int, read: (String, Long, Long, (Int) -> Unit) -> Unit) {
         val end = minOf(total, (i + 1) * chunk) - 1
-        var at = i * chunk; var tries = 0
+        // at: where each piece had come to in an earlier try (see Partial)
+        var at = this.at?.getOrNull(i)?.coerceIn(i * chunk, end + 1) ?: (i * chunk); var tries = 0; var quiet = 0L
         while (at <= end) {
             if (failure.get() != null) return
             val from = at; val url = address.get()
             try {
-                read(url, at, end) { n -> at += n; got.addAndGet(n.toLong()) }
+                read(url, at, end) { n -> at += n; got.addAndGet(n.toLong()); saved(i, at) }
                 if (at <= end) throw MediaGrab.Fail("A piece came back short")
             } catch (e: Refused) {
                 if (!renewed(url)) throw MediaGrab.Fail("The download was refused (" + e.code + ")")
             } catch (e: Exception) {
                 if (e is InterruptedException || e is kotlinx.coroutines.CancellationException) throw e
-                // three tries in a row that bring nothing are the end; any byte that came in starts the count again
-                tries = if (at > from) 1 else tries + 1
-                if (tries >= 3) throw e
-                Thread.sleep(pause * tries)
+                // three tries in a row that bring nothing are the end; any byte that came in starts the count again. A cut connection is
+                // not the site's answer: it is waited for, and asked again for a good while when the phone does not know it is gone
+                if (at > from) { tries = 1; quiet = 0L } else tries++
+                if (Wire.lost(e)) {
+                    if (!Wire.up()) { if (!Wire.hold { failure.get() != null }) throw e; tries = 0; quiet = 0L; continue }
+                    if (quiet == 0L) quiet = System.nanoTime()
+                    if (Wire.since(quiet) > pause * (Wire.SILENT / 500)) throw e
+                } else if (tries >= 3) throw e
+                Thread.sleep(pause * minOf(tries, 8))
             }
         }
     }

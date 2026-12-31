@@ -271,6 +271,7 @@ fun SettingsScreen() {
             }
             Sec("Your data")
             Group {
+                LinkBasket.version
                 val waiting = app.ctx?.let { LinkBasket.get(it).size } ?: 0
                 SRow(ic("basket", 22.dp), "Link basket", if (waiting == 0) "Links shared for /media and /audio" else if (waiting == 1) "1 link waiting for /media" else "$waiting links waiting for /media", last = true, tile = Tiles.teal, fi = "basket") { app.go(Route.Links) }
             }

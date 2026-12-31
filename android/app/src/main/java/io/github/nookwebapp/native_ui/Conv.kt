@@ -342,11 +342,13 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                         }
                         links.isEmpty() -> {
                             // the command alone: the links shared to "Nook link basket" are downloaded (the clipboard is never read); the dots and the command show it started
-                            val got = app.ctx?.let { LinkBasket.get(it) }.orEmpty()
-                            if (got.isEmpty()) app.say(if (audio) "The link basket is empty. Share links to Nook link basket, or type /audio and a link" else "The link basket is empty. Share links to Nook link basket, or type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
+                            val got = app.ctx?.let { LinkBasket.take(it) }.orEmpty()
+                            val held = app.ctx?.let { LinkBasket.get(it).size } ?: 0
+                            if (got.isEmpty()) app.say(if (held > 0) "Your links are already being read" else if (audio) "The link basket is empty. Share links to Nook link basket, or type /audio and a link" else "The link basket is empty. Share links to Nook link basket, or type /media and a link" + (DeviceCaps.best()?.let { ", this phone plays up to $it" } ?: ""))
                             else {
                                 setText("")
-                                app.ctx?.let { LinkBasket.clear(it) }
+                                // (they stay in the basket until their cards are saved)
+                                if (held > got.size && got.size == LinkBasket.ROUND) app.say("The first ${got.size} links are being read. Type it again for the rest")
                                 val cmdText = (if (audio) "/audio " else "/media " + (if (got.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + got.joinToString(" ")
                                 startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, got, audio, qtext, ""))
                             }
@@ -356,6 +358,7 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
                             setText("")
                             // the command shows at once with a card for each link that tells how it is going; each real card takes its place
                             val cmdText = (if (audio) "/audio " else "/media " + (if (links.any { MediaGrab.site(it) == "youtube" } && qtext.isNotEmpty()) "/$qtext " else "")) + (if (folder.isNotEmpty()) "/folder/$folder " else "") + links.joinToString(" ")
+                            app.ctx?.let { LinkBasket.hold(it, links) }
                             startMediaBatch(app, chat, MediaBatch(uid(), chat.id, cmdText, links, audio, qtext, folder))
                         }
                     }

@@ -96,7 +96,7 @@ object Hls {
 
     // the pieces of one track, four at a time, each kept in its own file until its turn comes (never in memory: a piece can be megabytes)
     internal fun fetch(url: String, headers: Map<String, String>, to: File, tmp: File, onFraction: (Float) -> Unit) {
-        val (at, text) = MediaGrab.page(url, headers)
+        val (at, text) = Wire.steady { MediaGrab.page(url, headers) }
         val t = track(at, text)
         val all = listOfNotNull(t.init) + t.segs
         val pool = Executors.newFixedThreadPool(4)
@@ -136,7 +136,7 @@ object Hls {
         var last: Exception? = null
         for (n in 0 until 3) {
             try {
-                MediaGrab.download(s.url, h, to) { }
+                Wire.steady { MediaGrab.download(s.url, h, to) { } }
                 if (s.len < 0 || to.length() == s.len) return to
                 throw MediaGrab.Fail("A piece came back wrong")
             } catch (e: Exception) { last = e; if (Thread.currentThread().isInterrupted) throw e; Thread.sleep(400L * (n + 1)) }

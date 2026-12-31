@@ -16,7 +16,7 @@ class PiecesTest {
     // a site that serves `data`; answer says what happens with a request: null serves it, a number of bytes breaks off after that many, -1 refuses
     private fun load(renew: ((String) -> String?)?, moved: AtomicLong = AtomicLong(), answer: (String, Long) -> Int?): ByteArray {
         val out = ByteArray(data.size)
-        Pieces(data.size.toLong(), 90_000, 12, "a0", 1L, renew).run { u, a, b, onBytes ->
+        Pieces(data.size.toLong(), 90_000, 12, "a0", 1L, renew = renew).run { u, a, b, onBytes ->
             val stop = answer(u, a)
             if (stop == -1) throw Pieces.Refused(403)
             var at = a.toInt(); val end = if (stop == null) b.toInt() + 1 else minOf(b.toInt() + 1, at + stop)

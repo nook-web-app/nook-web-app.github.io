@@ -83,6 +83,35 @@ private fun Online.xApply(id: String, p: JSONObject, first: Boolean) {
     }
 }
 
+// the copy both sides started from, and when the server stored the one that was read last
+private fun xBase(ns: JSONObject) = ns.optJSONObject("base") ?: JSONObject().also { ns.put("base", it) }
+private fun xAt(ns: JSONObject) = ns.optJSONObject("at") ?: JSONObject().also { ns.put("at", it) }
+
+// xMerge(): what this phone has (l) and what another one saved (r), both made from the same earlier copy (b). Added on one side stays,
+// removed on one side goes; a single value (a theme, a name) is this phone's when it was changed here. Without an earlier copy nothing is removed
+internal fun xMergeSet(b: List<String>, l: List<String>, r: List<String>): List<String> {
+    val bs = b.toSet(); val ls = l.toSet(); val rs = r.toSet()
+    return r.filter { it in ls || it !in bs } + l.filter { it !in rs && it !in bs }
+}
+internal fun xMerge(id: String, b: JSONObject?, l: JSONObject, r: JSONObject): JSONObject {
+    fun mine(k: String, bb: JSONObject?, ll: JSONObject, rr: JSONObject): Any = (if (canonJson(ll.opt(k)) != canonJson((bb ?: rr).opt(k))) ll.opt(k) else rr.opt(k)) ?: JSONObject.NULL
+    fun arr(o: JSONObject?, k: String) = o?.optJSONArray(k).strings()
+    if (id == "x:saved") return JSONObject().put("ids", JSONArray(xMergeSet(arr(b, "ids"), arr(l, "ids"), arr(r, "ids")).sorted()))
+    if (id == "x:lists") {
+        fun of(d: JSONObject?) = LinkedHashMap<String, JSONObject>().apply { d?.optJSONArray("lists")?.objs()?.forEach { put(it.optString("id"), it) } }
+        val bm = of(b); val lm = of(l); val rm = of(r)
+        return JSONObject().put("lists", JSONArray(xMergeSet(bm.keys.toList(), lm.keys.toList(), rm.keys.toList()).map { k ->
+            val x = lm[k]; val y = rm[k]; val z = bm[k]
+            if (x == null) y else if (y == null) x
+            else JSONObject().put("id", k).put("name", mine("name", z, x, y)).put("desc", mine("desc", z, x, y)).put("rids", JSONArray(xMergeSet(arr(z, "rids"), arr(x, "rids"), arr(y, "rids"))))
+        }))
+    }
+    val out = JSONObject()
+    l.keys().forEach { k -> out.put(k, mine(k, b, l, r)) }
+    if (b != null) for (k in listOf("hidden", "dmPins")) out.put(k, JSONArray(xMergeSet(arr(b, k), arr(l, k), arr(r, k))))
+    return out
+}
+
 private fun Online.privPosts(): List<LPost> {
     val withRemote = s.posts.filter { it.remote != null }.map { it.id }.toSet()
     return s.posts.filter { it.ra == null && !it.ai && it.remote == null && it.parent != null && it.parent !in withRemote }
@@ -195,12 +224,20 @@ private fun Online.noteExtra(ns: JSONObject, key: ByteArray, r: JSONObject): Boo
     if (r.optBoolean("deleted") || !docs.containsKey(id)) return false
     val pushed = ns.getJSONObject("pushed")
     val known = pushed.optStr(id); val cur = docs[id]!!
-    // changed on this phone since the last sync: this phone wins and the change goes up
-    if (known != null && known != h(canonJson(cur))) return false
     val p = noteOpen(key, r.optString("body"), id)
-    if (canonJson(p) == canonJson(cur)) { pushed.put(id, h(canonJson(cur))); return false }
-    xApply(id, p, known == null)
-    pushed.put(id, h(canonJson(xDocs()[id])))
+    val bases = xBase(ns); val base = bases.optJSONObject(id)
+    xAt(ns).put(id, r.optString("updated_at"))
+    if (canonJson(p) == canonJson(cur)) { pushed.put(id, h(canonJson(cur))); bases.put(id, p); return false }
+    // changed on this phone since the last sync, and on another one too: both changes are kept (see xMerge), and the result goes up
+    if (known != null && known != h(canonJson(cur))) {
+        if (base != null && canonJson(base) == canonJson(p)) return false
+        xApply(id, xMerge(id, base, cur, p), false)
+        pushed.put(id, h(canonJson(p)))
+    } else {
+        xApply(id, p, known == null)
+        pushed.put(id, if (known != null) h(canonJson(xDocs()[id])) else h(canonJson(p)))
+    }
+    bases.put(id, p)
     ns.put("extra", true)
     return true
 }
@@ -348,7 +385,24 @@ private suspend fun Online.notesPush(ns: JSONObject, key: ByteArray): Boolean {
     // settings, saved posts and lists go up only after the server copy has been read, so a fresh phone never wipes them
     if (ns.optBoolean("pullOk")) {
         val xrows = JSONArray(); val sigs = ArrayList<Pair<String, String>>()
-        xDocs().forEach { (id, d) -> val sg = h(canonJson(d)); if (pushed.optString(id) != sg) { xrows.put(JSONObject().put("owner_id", me).put("id", id).put("body", noteSeal(key, d, id)).put("media", JSONArray()).put("deleted", false)); sigs.add(id to sg) } }
+        // these are shared by all devices: the copy that was read is the only one that may be written over. When another device was
+        // faster nothing is written, and the next round reads its copy and puts both together
+        val at = xAt(ns); val fresh = HashMap<String, JSONObject>()
+        for ((id, d) in xDocs()) {
+            val sg = h(canonJson(d)); val doc = JSONObject(d.toString())
+            if (pushed.optString(id) == sg) continue
+            val seen = at.optStr(id)
+            if (seen == null) {
+                xrows.put(JSONObject().put("owner_id", me).put("id", id).put("body", noteSeal(key, d, id)).put("media", JSONArray()).put("deleted", false)); sigs.add(id to sg); fresh[id] = doc
+                continue
+            }
+            val r = Sb.update(Q("notes_self").eq("owner_id", me).eq("id", id).eq("updated_at", seen), JSONObject().put("body", noteSeal(key, d, id)).put("media", JSONArray()).put("deleted", false), select = "updated_at")
+            if (!r.ok) throw IllegalStateException(r.error?.message)
+            val row = r.rows.firstOrNull()
+            if (row == null) { notesAgain = true; continue }
+            did = true
+            at.put(id, row.optString("updated_at")); xBase(ns).put(id, doc); pushed.put(id, sg)
+        }
         priv.forEach { p ->
             val id = "p:" + p.id; val sg = pSig(p)
             if (pushed.optString(id) != sg) {
@@ -357,10 +411,11 @@ private suspend fun Online.notesPush(ns: JSONObject, key: ByteArray): Boolean {
             }
         }
         if (xrows.length() > 0) {
-            val r = Sb.upsert("notes_self", xrows, "owner_id,id")
+            val r = Sb.upsert("notes_self", xrows, "owner_id,id", select = "id, updated_at")
             if (!r.ok) throw IllegalStateException(r.error?.message)
             did = true
-            sigs.forEach { (id, sg) -> pushed.put(id, sg) }
+            sigs.forEach { (id, sg) -> pushed.put(id, sg); fresh[id]?.let { xBase(ns).put(id, it) } }
+            r.rows.forEach { if (it.optString("id") in fresh) at.put(it.optString("id"), it.optString("updated_at")) }
         }
     }
     } finally {

@@ -145,6 +145,9 @@ class Store(private val dir: File?) {
     var sv: MutableSet<String>? = null
     // own posts deleted here that the server still has to drop (S.pendDel)
     val pendDel = mutableListOf<String>()
+    // what is typed in a chat with a person and not sent yet; at is when it was sent off, while the answer is still out (0: only typed)
+    class DmDraft(val text: String, val at: Long)
+    val dmDrafts = java.util.concurrent.ConcurrentHashMap<String, DmDraft>()
     // link previews: url -> { t, d, i, s, v, f }
     val previews = LinkedHashMap<String, JSONObject>()
     // the people this account follows, kept so the order of the home feed is right from the first frame
@@ -251,6 +254,7 @@ class Store(private val dir: File?) {
             dmPins.clear(); dmPins.addAll(u.optJSONArray("dmPins").strings())
         }
         j.optJSONObject("draft")?.let { d -> draft = d.optString("text") to d.optLong("t") }
+        dmDrafts.clear(); j.optJSONObject("dmDrafts")?.let { o -> o.keys().forEach { k -> o.optJSONObject(k)?.let { d -> dmDrafts[k] = DmDraft(d.optString("x"), d.optLong("t")) } } }
         sv = j.optJSONObject("sv")?.let { o -> o.keys().asSequence().toMutableSet() }
         pendDel.clear(); pendDel.addAll(j.optJSONArray("pendDel").strings())
         previews.clear(); j.optJSONObject("previews")?.let { o -> o.keys().forEach { k -> o.optJSONObject(k)?.let { previews[k] = it } } }
@@ -286,6 +290,7 @@ class Store(private val dir: File?) {
         j.put("ui", JSONObject().put("theme", themeName()).put("homeTab", homeTab).put("profTab", profTab).put("langs", langs?.let { JSONArray(it) } ?: JSONObject.NULL)
             .put("hidden", JSONArray(hidden.toList())).put("less", lessJson()).put("dmPins", JSONArray(dmPins.toList())))
         draft?.let { (t, at) -> j.put("draft", JSONObject().put("text", t).put("t", at)) }
+        if (dmDrafts.isNotEmpty()) j.put("dmDrafts", JSONObject().apply { dmDrafts.forEach { (k, d) -> put(k, JSONObject().put("x", d.text).put("t", d.at)) } })
         sv?.let { s -> j.put("sv", JSONObject().apply { s.toList().forEach { put(it, 1) } }) }
         j.put("pendDel", JSONArray(pendDel.toList()))
         j.put("previews", JSONObject().apply { previews.toList().forEach { (k, v) -> put(k, v) } })
@@ -303,7 +308,7 @@ class Store(private val dir: File?) {
         posts.clear(); chats.clear(); lists.clear(); hidden.clear(); lessWords.clear(); lessA.clear(); dmPins.clear(); draft = null
         profile.name = "Me"; profile.handle = "me"; profile.bio = ""; profile.avatar = null; profile.banner = null; profile.bannerTheme = "default"
         profile.handleChangedAt = null; profile.avSynced = null; profile.bnSynced = null; profile.avSrv = null; profile.bnSrv = null
-        sv = null; pendDel.clear(); previews.clear(); folSeed = emptySet(); notesSync = null; localUid = null
+        sv = null; pendDel.clear(); dmDrafts.clear(); previews.clear(); folSeed = emptySet(); notesSync = null; localUid = null
         zen = JSONObject().put("log", JSONArray()).put("next", 0).put("since", System.currentTimeMillis())
         signedIn = false
         mediaDir?.listFiles()?.forEach { it.delete() }

@@ -381,6 +381,12 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
         if (on.me != null) { on.notesSoon(); on.zenSyncSoon() }
     }
     // the same copy at once (the app goes to the background)
+    // a draft is only kept on this phone, so typing arms no sync
+    fun persistDraft() { saveJob?.cancel(); saveJob = scope.launch { delay(400); writeState() } }
+    // the boxes with something typed or picked in them that would be gone when the app closes
+    val composing = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    // whether the app may be closed now (an update closes it): nothing is being sent, saved, read or downloaded, no call, nothing half written
+    fun mayClose(): Boolean = !Keep.busy && Sb.writing.get() == 0 && call == null && panels.isEmpty() && composing.isEmpty() && store.posts.none { it.sending }
     fun saveNow() { saveJob?.cancel(); writeState() }
     private fun writeState() {
         val txt = runCatching { store.toJson().toString() }.getOrNull() ?: return
@@ -412,6 +418,7 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
     fun saveEdit(p: LPost, text: String, imgs: List<String>) {
         val was = Triple(p.text, p.imgs, p.edited)
         val origin = p.imgs
+        if (p.remote == null && imgs != origin) on.dropPendUp(listOf(p))
         // only a change of the words marks it as edited (removing or adding a photo does not)
         p.edited = p.edited || text != was.first
         p.text = text; p.imgs = imgs; persist(); say("Saved")
@@ -435,7 +442,8 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
         if (store.posts.none { it.id == p.id }) return
         val gone = (listOf(p.id) + store.flat(p.id).map { it.first.id }).toSet()
         val removed = store.posts.filter { it.id in gone }
-        val rids = removed.filter { it.remote != null && it.mine }.map { it.remote!! }
+        // (a post whose answer never came may be on the server too, under the id made here)
+        val rids = removed.filter { it.mine }.mapNotNull { it.remote ?: it.rid }
         store.pendDel.addAll(rids)
         val zids = removed.filter { it.ai }.map { it.id }
         if (zids.isNotEmpty()) store.zen.put("gone", org.json.JSONArray(((store.zen.optJSONArray("gone")?.strings() ?: emptyList()) + zids).takeLast(500)))

@@ -280,6 +280,8 @@ private fun ConvDock(chat: LChat, fill: Array<((String) -> Unit)?>, replyHook: A
         links.take(12).forEach { l -> MediaGrab.site(l)?.let { site -> MediaGrab.warm(l, if (audio || site == "youtube") q else "") } }
     }
     val pend = remember { mutableStateListOf<String>() }
+    // an update waits while something is written here
+    Composing("conv", text.isNotBlank() || pend.isNotEmpty())
     val picker = rememberPicker(4 - pend.size) { got -> pend.addAll(got.take(4 - pend.size)) }
     // in his chat the typing is noted, so he can see it (he waits for the owner or texts anyway)
     DisposableEffect(chat.id) { if (isZ) ZTyping.open = true; onDispose { if (isZ) { ZTyping.open = false; ZTyping.at = 0 } } }

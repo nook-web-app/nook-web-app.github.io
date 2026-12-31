@@ -243,14 +243,18 @@ private fun DmDock(id: String, l: LiveDm) {
     val app = LocalApp.current
     val c = LocalNook.current
     val on = app.on
-    var tv by remember(id) { mutableStateOf(TextFieldValue("")) }
+    var tv by remember(id) { val d = app.store.dmDrafts[id]?.takeIf { it.at == 0L }?.text.orEmpty(); mutableStateOf(TextFieldValue(d, TextRange(d.length))) }
     val text = tv.text
-    fun setText(t: String) { tv = TextFieldValue(t, TextRange(t.length)) }
+    fun keep(t: String) { if (t.isBlank()) app.store.dmDrafts.remove(id) else app.store.dmDrafts[id] = Store.DmDraft(t, 0); app.persistDraft() }
+    fun setText(t: String) { tv = TextFieldValue(t, TextRange(t.length)); keep(t) }
+    // the app was closed while a message was on its way: when the server does not have it, it is back in the box
+    LaunchedEffect(id) { val back = on.unsentDm(id); if (back != null) { setText(if (tv.text.isNotBlank()) back + "\n" + tv.text else back); app.say("Your last message was not sent, it is back in the box") } }
     val focus = remember { FocusRequester() }
     val pend = remember(id) { mutableStateListOf<String>() }
     var busy by remember { mutableStateOf(false) }
     val picker = rememberPicker(4 - pend.size) { got -> val room = 4 - pend.size; pend.addAll(got.take(room)); if (got.size > room) app.say("Only 4 allowed, extra ones skipped") }
     l.fill = { pre -> if (l.locked.isEmpty()) { if (!text.startsWith(pre.trim(), true)) setText(pre + text); runCatching { focus.requestFocus() } } }
+    Composing("dm:$id", text.isNotBlank() || pend.isNotEmpty())
     // .cdock: the note when messaging is off, the pending photos, and the text box with its photo and send buttons
     Column(Modifier.fillMaxWidth().background(c.bg).then(if (Look.fresh) Modifier else Modifier.lineAbove(c.line)).navigationBarsPadding().padding(bottom = 10.dp)) {
         ZenPopHost(zOn() && zenHint(text)) { setText(text.replace(ZEN_AT, "@zenith ")) }
@@ -260,7 +264,7 @@ private fun DmDock(id: String, l: LiveDm) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).alpha(if (off) 0.4f else 1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IB("image", tint = c.accent, box = 40.dp, height = if (Look.fresh) 44.dp else 42.dp, enabled = !off && pend.size < 4) { picker.gallery() }
             BasicTextField(
-                tv, { v -> val changed = v.text != tv.text; tv = v; if (changed) on.sendTyping(id, v.text.isNotBlank()) },
+                tv, { v -> val changed = v.text != tv.text; tv = v; if (changed) { keep(v.text); on.sendTyping(id, v.text.isNotBlank()) } },
                 Modifier.weight(1f).focusRequester(focus).heightIn(min = if (Look.fresh) 44.dp else 42.dp, max = 140.dp).clip(RoundedCornerShape(if (Look.fresh) 22.dp else Rad.bubble)).background(if (off) c.line else c.bg2).padding(horizontal = 14.dp, vertical = 10.dp),
                 enabled = !off, textStyle = LocalTextStyle.current.copy(color = c.fg, fontSize = Fs.lg, lineHeight = (16 * 1.35).sp), cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -272,14 +276,23 @@ private fun DmDock(id: String, l: LiveDm) {
                 if (pend.isEmpty() && ClaudeFx.handle(app, text, send = true) == 2) return@pressTap
                 val t = cleanText(text.trim()); val srcs = pend.toList()
                 busy = true; setText(""); pend.clear()
+                if (t.isNotBlank()) { app.store.dmDrafts[id] = Store.DmDraft(t, System.currentTimeMillis()); app.saveNow() }
                 // the app's own scope and the keep-alive: leaving the chat or the app never cancels a message on its way
                 app.scope.launch {
-                    if (!Keep.around(app.ctx) { on.doSendDm(l, t, srcs) }) { setText(if (text.isNotBlank()) t + "\n" + tv.text else t); pend.addAll(srcs) }
+                    if (!Keep.around(app.ctx) { on.doSendDm(l, t, srcs) }) { setText(if (tv.text.isNotBlank()) t + "\n" + tv.text else t); pend.addAll(srcs) }
+                    else keep(tv.text)
                     busy = false
                 }
             }, contentAlignment = Alignment.Center) { NIcon("send", 20.dp, c.on) }
         }
     }
+}
+
+// tells the app that a box holds something not sent yet, so an update waits
+@Composable
+fun Composing(key: String, on: Boolean) {
+    val app = LocalApp.current
+    DisposableEffect(key, on) { if (on) app.composing[key] = true; onDispose { app.composing.remove(key) } }
 }
 
 // true while the view sits at the newest message. It is not changed in the same moment the list changes size, so a new message

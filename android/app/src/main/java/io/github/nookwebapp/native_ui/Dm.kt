@@ -206,7 +206,15 @@ suspend fun Online.ensureE2E() {
         lockKeys()
         throw IllegalStateException(LOCKED_MSG)
     }
-    if (pub == null) { val u = Sb.update(Q("accounts").eq("id", id), JSONObject().put("public_key", k.pubB64)); if (!u.ok) throw IllegalStateException(u.error?.message) }
+    if (pub == null) {
+        // only while the account still has none: another device that is opened at the same moment may have been first
+        val u = Sb.update(Q("accounts").eq("id", id).isNull("public_key"), JSONObject().put("public_key", k.pubB64))
+        if (!u.ok) throw IllegalStateException(u.error?.message)
+        val now = Sb.get(Q("accounts").select("public_key").eq("id", id))
+        val has = now.one?.optStr("public_key")
+        if (!now.ok || has == null) throw IllegalStateException("network")
+        if (has != k.pubB64) return ensureE2E()
+    }
     watchLinks()
 }
 
@@ -605,8 +613,29 @@ suspend fun Online.dmLockText(other: String): String? {
 
 // ---- sending ----
 
+// one try to send a message. Its sealed text and its photo are unlike any other, so the copy on the server can be told for certain
+// when the answer was lost (never by its words or the time: the same words may have been sent a moment before)
+class DmTrace(val text: String, val imgs: List<String>) {
+    var body: String? = null
+    var url: String? = null
+    val left get() = !body.isNullOrEmpty() || url != null
+    fun isIt(m: JSONObject, me: String): Boolean {
+        if (m.optString("sender_id") != me) return false
+        url?.let { u -> return m.optJSONArray("media")?.objs()?.any { it.optString("url") == u } == true }
+        return !body.isNullOrEmpty() && m.optString("body") == body
+    }
+}
+// tries without an answer, by chat, kept until the chat could be read again
+private val dmLost = HashMap<String, MutableList<DmTrace>>()
+// null: none of them is there. An error: the chat could not be read, so nobody knows yet
+private suspend fun Online.findTries(other: String, tries: List<DmTrace>): DmMsg? {
+    val me = uid ?: return null
+    if (tries.isEmpty()) return null
+    return dmThread(other).firstOrNull { m -> tries.any { it.isIt(m, me) } }?.let { DmMsg.of(it) }
+}
+
 // sendDm(): the pictures are sealed and stored first, then the sealed text goes in with them
-suspend fun Online.sendDm(other: String, text: String, srcs: List<String> = emptyList(), posts: List<Boolean> = emptyList()): DmMsg {
+suspend fun Online.sendDm(other: String, text: String, srcs: List<String> = emptyList(), posts: List<Boolean> = emptyList(), trace: DmTrace? = null): DmMsg {
     val me = uid ?: throw IllegalStateException("signed out")
     if (System.currentTimeMillis() - dm.okAt > 60_000) { if (runCatching { ensureE2E() }.isSuccess) dm.okAt = System.currentTimeMillis() }
     val media = JSONArray(); val paths = ArrayList<String>()
@@ -625,9 +654,22 @@ suspend fun Online.sendDm(other: String, text: String, srcs: List<String> = empt
             media.put(JSONObject().put("url", Sb.publicUrl("dm-media", path)).put("type", mimeOf(b)).put("w", d?.first ?: JSONObject.NULL).put("h", d?.second ?: JSONObject.NULL).put("iv", Crypto.b64(iv)).apply { if (posts.getOrNull(i) == true) put("post", true) })
         }
         val body = if (text.isNotEmpty()) sealFor(other, text) else ""
-        val r = Sb.insert("messages", JSONObject().put("sender_id", me).put("recipient_id", other).put("body", body).put("media", media), select = "id, sender_id, recipient_id, body, media, created_at, read_at")
+        trace?.body = body; trace?.url = media.optJSONObject(0)?.optString("url")
+        val row0 = JSONObject().put("sender_id", me).put("recipient_id", other).put("body", body).put("media", media)
+        val cols = "id, sender_id, recipient_id, body, media, created_at, read_at"
+        var r = Sb.insert("messages", row0, select = cols, once = true)
+        if (r.one == null && r.error?.status == 0) {
+            // no answer (often just an old connection): it is looked up, and only sent again when the server surely does not have it
+            val tr = trace ?: DmTrace(text, srcs).also { it.body = body; it.url = media.optJSONObject(0)?.optString("url") }
+            delay(700)
+            val look = runCatching { findTries(other, listOf(tr)) }
+            look.getOrNull()?.let { return it }
+            if (look.isSuccess) r = Sb.insert("messages", row0, select = cols, once = true)
+        }
         // no answer at all: the message may still have been stored, so its photos stay
         if (r.one == null && r.error?.status == 0) lost = true
+        // an answer that said no: nothing was stored, so there is nothing to look for
+        if (!lost && r.one == null) { trace?.body = null; trace?.url = null }
         val row = r.one ?: throw IllegalStateException(r.error?.message ?: "send")
         return DmMsg.of(row)
     } catch (e: Exception) {
@@ -762,7 +804,7 @@ fun Online.openLive(other: String): LiveDm {
             if (!app.foreground) continue
             // realtime delivers new messages while it is connected, so the chat only asks for them when it is not
             if (!dm.rtOk) runCatching { refreshLive(l) }
-            if (System.currentTimeMillis() - statusAt > 60_000) { statusAt = System.currentTimeMillis(); l.locked = dmLockText(other) ?: l.locked }
+            if (System.currentTimeMillis() - statusAt > 60_000) { statusAt = System.currentTimeMillis(); if (dm.rtOk) runCatching { refreshLive(l) }; l.locked = dmLockText(other) ?: l.locked }
         }
     }
     return l
@@ -775,35 +817,54 @@ suspend fun Online.doSendDm(l: LiveDm, text: String, srcs: List<String>): Boolea
     val tmp = DmMsg(null, me, l.id, text, JSONArray(srcs.map { JSONObject().put("url", it) }), isoNow(), null).apply { this.text = text; this.tmp = true; fresh = true }
     l.rows.add(tmp)
     sendTyping(l.id, false)
+    val tries = ArrayList<DmTrace>()
     return try {
         firstUrl(text)?.let { u -> if (s.previews[u]?.has("v") != true) kotlinx.coroutines.withTimeoutOrNull(4500) { getPreview(u) } }
         // a failed try is looked up on the server first (the answer may only have been lost), then tried again twice
         var saved: DmMsg? = null; var last: Exception? = null
+        // the same message was tried before and had no answer: when the server has it, it is not sent again
+        val before = dmLost[l.id]?.filter { it.text == text && it.imgs == srcs } ?: emptyList()
+        if (before.isNotEmpty()) { saved = findTries(l.id, before); dmLost[l.id]?.removeAll(before) }
         for (attempt in 0..2) {
+            if (saved != null) break
             if (attempt > 0) {
                 delay(1500L * attempt)
-                if (srcs.isEmpty()) saved = findSent(l.id, me, text)
+                saved = findTries(l.id, tries.filter { it.left })
                 if (saved != null) break
             }
-            try { saved = sendDm(l.id, text, srcs); break } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e; if (!retryable(e) || srcs.isNotEmpty()) break }
+            val tr = DmTrace(text, srcs).also { tries.add(it) }
+            try { saved = sendDm(l.id, text, srcs, trace = tr); break } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e; if (!retryable(e) || srcs.isNotEmpty()) break }
         }
         if (saved == null) throw last ?: IllegalStateException("send")
         if (isOwner() && text.contains("@zenith", true)) app.scope.launch { zenInDm(l, text, srcs) }
         landed(l, tmp, saved, text)
         true
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-        if (srcs.isEmpty()) findSent(l.id, me, text)?.let { landed(l, tmp, it, text); return true }
+        val left = tries.filter { it.left }
+        try { findTries(l.id, left)?.let { landed(l, tmp, it, text); return true } }
+        catch (x: kotlinx.coroutines.CancellationException) { throw x }
+        catch (x: Exception) { dmLost.getOrPut(l.id) { ArrayList() }.addAll(left) }
         l.rows.remove(tmp)
         app.say("Couldn't send, try again")
         l.locked = dmLockText(l.id) ?: l.locked
         false
     }
 }
-// findSent(): a message of mine with this text from the last two minutes that the server already holds
-private suspend fun Online.findSent(other: String, me: String, text: String): DmMsg? = runCatching {
-    dmThread(other).filter { it.optString("sender_id") == me && System.currentTimeMillis() - parseIso(it.optString("created_at")) < 120_000 && dm.live?.rows?.none { r -> r.id == it.optLong("id") } != false }
-        .reversed().firstOrNull { openText(other, it.optString("body")) == text }?.let { DmMsg.of(it) }
-}.getOrNull()
+// unsentDm(): the text of a message that was on its way when the app was closed, when the server never got it (null otherwise)
+suspend fun Online.unsentDm(other: String): String? {
+    val d = s.dmDrafts[other]?.takeIf { it.at > 0 } ?: return null
+    // one that is being sent right now is not a lost one
+    if (Keep.busy) return null
+    val me = uid ?: return null
+    while (true) {
+        val rows = runCatching { dmThread(other) }.getOrNull()
+        if (rows == null) { delay(3000); continue }
+        val there = rows.any { it.optString("sender_id") == me && parseIso(it.optString("created_at")) > d.at - 120_000 && runCatching { openText(other, it.optString("body")) }.getOrNull() == d.text }
+        if (s.dmDrafts[other] !== d) return null
+        s.dmDrafts.remove(other); app.persistDraft()
+        return if (there) null else d.text
+    }
+}
 // only a lost connection or a busy server is worth another try
 private fun retryable(e: Exception): Boolean {
     val m = (e.message ?: "").lowercase()
@@ -1014,6 +1075,9 @@ fun Online.startRealtime() {
     if (dm.rtChan != null) return
     dm.rtChan = Rt.channel("nook-$me")
         .onInsert("messages", "recipient_id=eq.$me") { onIncomingMsg(it) }
+        // what this account sends or reads on another device shows here as well
+        .onInsert("messages", "sender_id=eq.$me") { onOwnMsg(it) }
+        .onUpdate("messages", "recipient_id=eq.$me") { refreshBadge(false); app.scope.launch { runCatching { warmInbox() } } }
         .onInsert("notifications", "user_id=eq.$me") { onIncomingNote(it) }
         .onInsert("bans", "user_id=eq.$me") { showBanned(Sb.user?.email) }
         .onInsert("mod_notices", "user_id=eq.$me") { showModNotice(it) }
@@ -1022,6 +1086,18 @@ fun Online.startRealtime() {
     dm.tpChan = Rt.channel("tp-$me", private = true).onBroadcast("typing") { p -> onTyping(p.optStr("from"), if (p.has("on")) p.optBoolean("on") else null) }.subscribe()
 }
 
+private fun Online.onOwnMsg(m: JSONObject) {
+    val to = m.optString("recipient_id")
+    app.scope.launch {
+        runCatching { warmInbox() }
+        val l = dm.live?.takeIf { it.id == to } ?: return@launch
+        // a message this very phone is sending has its bubble already: it is waited for, so the chat never shows it twice
+        var n = 0
+        while (l.rows.any { it.tmp } && n++ < 40) delay(250)
+        if (dm.live !== l) return@launch
+        threadPush(to, m); l.known = (l.known + m).takeLast(300); syncRows(l, listOf(m), prune = false, initial = false)
+    }
+}
 private fun Online.onIncomingMsg(m: JSONObject) {
     val from = m.optString("sender_id")
     refreshBadge(false)

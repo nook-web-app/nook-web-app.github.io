@@ -26,6 +26,7 @@ object Rt {
 
         // .on("postgres_changes", { event, schema: "public", table, filter }, fn): fn gets the new row
         fun onInsert(table: String, filter: String?, fn: (JSONObject) -> Unit) = apply { changes.add(Triple(table, "INSERT", filter)); changeFns.add(fn) }
+        fun onUpdate(table: String, filter: String?, fn: (JSONObject) -> Unit) = apply { changes.add(Triple(table, "UPDATE", filter)); changeFns.add(fn) }
         // .on("broadcast", { event }, fn): fn gets the payload
         fun onBroadcast(event: String, fn: (JSONObject) -> Unit) = apply { casts[event] = fn }
         fun subscribe(fn: (St) -> Unit = {}) = apply { onStatus = fn; Rt.join(this) }
@@ -36,7 +37,19 @@ object Rt {
     }
 
     // the main thread runs every step of the connection; without one (tests off the phone) nothing is connected
-    private val main: Handler? by lazy { (Looper.getMainLooper() ?: Looper.myLooper())?.let { Handler(it) } }
+    internal interface Loop { fun post(r: Runnable); fun postDelayed(r: Runnable, ms: Long); fun removeCallbacks(r: Runnable) }
+    // the tests off the phone bring their own
+    internal var testLoop: Loop? = null
+    internal var beatMs = 25_000L
+    private val main: Loop? by lazy {
+        testLoop ?: (Looper.getMainLooper() ?: Looper.myLooper())?.let { Handler(it) }?.let { h ->
+            object : Loop {
+                override fun post(r: Runnable) { h.post(r) }
+                override fun postDelayed(r: Runnable, ms: Long) { h.postDelayed(r, ms) }
+                override fun removeCallbacks(r: Runnable) { h.removeCallbacks(r) }
+            }
+        }
+    }
     private var ws: WebSocket? = null
     private var open = false
     private var ref = 0
@@ -45,6 +58,7 @@ object Rt {
     private var backoff = 2000L
     private var beat: Runnable? = null
     private var retry: Runnable? = null
+    private var beatRef: String? = null
 
     fun channel(name: String, private: Boolean = false) = Ch(name, private)
 
@@ -107,19 +121,33 @@ object Rt {
                 main?.post { if (ws === webSocket) onMsg(m) }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = main?.post { if (ws === webSocket) dropped(St.CHANNEL_ERROR) }.let { }
+            // the server says goodbye: without an answer the socket would stay half closed and never be opened again
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); main?.post { if (ws === webSocket) dropped(St.CLOSED) } }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = main?.post { if (ws === webSocket) dropped(St.CLOSED) }.let { }
         })
     }
 
+    // the connection is back: no waiting for the next try. A socket that is still open belongs to the old network and may never answer
+    fun now() = main?.post {
+        if (chans.isEmpty()) return@post
+        retry?.let { main?.removeCallbacks(it) }; retry = null; backoff = 2000
+        val w = ws
+        if (w != null) { dropped(St.CLOSED); retry?.let { main?.removeCallbacks(it) }; retry = null; backoff = 2000; w.cancel() }
+        connect()
+    }
+
     private fun heartbeat() {
         beat?.let { main?.removeCallbacks(it) }
-        val b = object : Runnable { override fun run() { if (!open) return; push("phoenix", "heartbeat", JSONObject(), null); main?.postDelayed(this, 25_000) } }
+        val b = object : Runnable { override fun run() { if (!open) return
+            // the last heartbeat was never answered: the line is dead although nobody said so
+            if (beatRef != null) { val w = ws; dropped(St.TIMED_OUT); w?.cancel(); return }
+            beatRef = (++ref).toString(); push("phoenix", "heartbeat", JSONObject(), null, beatRef!!); main?.postDelayed(this, beatMs) } }
         beat = b
-        main?.postDelayed(b, 25_000)
+        main?.postDelayed(b, beatMs)
     }
 
     private fun dropped(st: St) {
-        ws = null; open = false
+        ws = null; open = false; beatRef = null
         beat?.let { main?.removeCallbacks(it) }
         chans.forEach { if (it.joined) { it.joined = false; it.onStatus(st) } }
         pending.clear()
@@ -135,13 +163,21 @@ object Rt {
         retry?.let { main?.removeCallbacks(it) }
         beat?.let { main?.removeCallbacks(it) }
         val w = ws
-        ws = null; open = false; pending.clear()
+        ws = null; open = false; beatRef = null; pending.clear()
         runCatching { w?.close(1000, null) }
+    }
+
+    // two listeners on one table (messages to me, messages from me): the row says which of them it is for
+    internal fun fits(rec: JSONObject, filter: String?): Boolean {
+        val i = filter?.indexOf("=eq.") ?: return true
+        val col = filter.take(maxOf(i, 0))
+        return i <= 0 || !rec.has(col) || rec.optString(col) == filter.substring(i + 4)
     }
 
     private fun onMsg(m: JSONObject) {
         val topic = m.optString("topic"); val ev = m.optString("event"); val p = m.optJSONObject("payload") ?: JSONObject()
         if (ev == "phx_reply") {
+            if (topic == "phoenix") { beatRef = null; return }
             val ch = pending.remove(m.optString("ref")) ?: return
             if (p.optString("status") == "ok") { ch.joined = true; ch.onStatus(St.SUBSCRIBED) } else ch.onStatus(St.CHANNEL_ERROR)
             return
@@ -152,7 +188,7 @@ object Rt {
                 val d = p.optJSONObject("data") ?: return
                 val table = d.optString("table"); val type = d.optString("type")
                 val rec = d.optJSONObject("record") ?: return
-                ch.changes.forEachIndexed { i, (t, e, _) -> if (t == table && e == type) runCatching { ch.changeFns[i](rec) } }
+                ch.changes.forEachIndexed { i, (t, e, f) -> if (t == table && e == type && fits(rec, f)) runCatching { ch.changeFns[i](rec) } }
             }
             "broadcast" -> { val e = p.optString("event"); val fn = ch.casts[e] ?: return; runCatching { fn(p.optJSONObject("payload") ?: JSONObject()) } }
             "phx_error" -> { ch.joined = false; ch.onStatus(St.CHANNEL_ERROR) }

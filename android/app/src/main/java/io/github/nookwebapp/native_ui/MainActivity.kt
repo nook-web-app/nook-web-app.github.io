@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
         }
         watchNetwork()
         app.on.wireSession()
-        app.scope.launch { app.on.boot(); take(intent) }
+        app.scope.launch { app.on.boot(); take(intent); app.on.retryUnsent() }
         // a new version is looked for a moment after the app opens
         window.decorView.postDelayed({ checkUpdate(false) }, 3000)
         app.scope.launch {
@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
             app.online = on
             if (!on) return@runOnUiThread
             Sb.dropConnections()
-            if (app.signedIn) { app.on.feedTries = 0; if (app.on.feedStatus == "error") app.on.loadFeed() }
+            if (app.signedIn) { app.on.feedTries = 0; app.on.retryUnsent(); Rt.now(); if (app.on.feedStatus == "error") app.on.loadFeed() }
             if (app.bootOffline) { app.bootOffline = false; app.scope.launch { app.on.boot() } }
         }
         runCatching {
@@ -392,7 +392,14 @@ class MainActivity : ComponentActivity() {
                 if (f == null && n == 0) Thread.sleep(1500)
             }
             if (f == null) { runOnUiThread { app.updProgress = null; app.updBusy = false; if (!quiet) app.say("Couldn't download the update") }; return@Thread }
-            runOnUiThread { app.updPhase = "Installing the update"; app.updProgress = 0.8f; creepInstall() }
+            // installing closes the app: it waits until nothing is on its way and nothing is half written
+            if (!app.mayClose()) runOnUiThread { app.updProgress = null; if (!quiet) app.say("The update installs when your work is done") }
+            var calm = 0
+            while (calm < 3) {
+                if (AppState.current !== app) { f.delete(); return@Thread }
+                Thread.sleep(700); calm = if (app.mayClose()) calm + 1 else 0
+            }
+            runOnUiThread { app.saveNow(); app.updPhase = "Installing the update"; app.updProgress = 0.8f; creepInstall() }
             // the apk is written into the installer on this thread, not on the screen's, so the bar keeps moving meanwhile
             val ok = runCatching { Updater.install(this, f) }.getOrDefault(false)
             if (!ok) runOnUiThread { app.updProgress = null; app.updBusy = false; app.say("Allow installs and tap Update again") }

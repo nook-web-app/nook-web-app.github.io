@@ -99,9 +99,22 @@ class Q(val table: String) {
 fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("%2C", ",").replace("%28", "(").replace("%29", ")").replace("%3A", ":")
 
 object Sb {
+    val writing = java.util.concurrent.atomic.AtomicInteger()
     // the default of 5 calls at a time to one host made the server calls, the photos and the live connection wait for each other
-    val http: OkHttpClient = OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 24 }).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
+    val http: OkHttpClient = OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 24 }).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            // what changes something on the server is counted while it is on its way: an update of the app waits for it
+            if (chain.request().method == "GET" || chain.request().method == "HEAD") return@addInterceptor chain.proceed(chain.request())
+            writing.incrementAndGet()
+            try { chain.proceed(chain.request()) } finally { writing.decrementAndGet() }
+        }.build()
     private val JSON_T = "application/json".toMediaType()
+    private class OneShot(val b: RequestBody) : RequestBody() {
+        override fun contentType() = b.contentType()
+        override fun contentLength() = b.contentLength()
+        override fun isOneShot() = true
+        override fun writeTo(sink: okio.BufferedSink) = b.writeTo(sink)
+    }
 
     // the login of the account that is open; saved (sealed) on this phone by whoever sets onSession
     @Volatile var session: Session? = null
@@ -284,7 +297,9 @@ object Sb {
     }
 
     // insert / upsert; select names the columns to hand back (null: nothing comes back)
-    suspend fun insert(table: String, rows: Any, select: String? = null, onConflict: String? = null, ignoreDuplicates: Boolean = false): Res {
+    // once: OkHttp sends a request a second time by itself when the connection breaks before the answer, which is harmless for rows the server
+    // can tell apart and makes a copy of the ones it cannot (messages): those are never sent again without looking first
+    suspend fun insert(table: String, rows: Any, select: String? = null, onConflict: String? = null, ignoreDuplicates: Boolean = false, once: Boolean = false): Res {
         val p = mutableListOf<String>()
         if (select != null) p.add("select=" + enc(select.replace(" ", "")))
         if (onConflict != null) p.add("on_conflict=" + enc(onConflict))
@@ -292,7 +307,7 @@ object Sb {
             if (onConflict != null) (if (ignoreDuplicates) "resolution=ignore-duplicates" else "resolution=merge-duplicates") else null).joinToString(",")
         val (c, t, r) = exec {
             headers(Request.Builder().url("$SB_URL/rest/v1/$table" + (if (p.isEmpty()) "" else "?" + p.joinToString("&")))).header("Prefer", prefer)
-                .post(rows.toString().toRequestBody(JSON_T)).build()
+                .post(rows.toString().toRequestBody(JSON_T).let { if (once) OneShot(it) else it }).build()
         }
         return parsed(c, t, r)
     }

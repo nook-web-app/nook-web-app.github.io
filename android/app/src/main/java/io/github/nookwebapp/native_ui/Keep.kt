@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 // small foreground service holds the process while it runs, with a quiet notification, and goes when the last job ends.
 object Keep {
     private var n = 0
+    val busy: Boolean get() = synchronized(this) { n > 0 }
     // the download whose progress notification is also the one Android asks for while the service runs (so a download shows one
     // notification, not two); null when the service holds some other work
     @Volatile var holder: String? = null

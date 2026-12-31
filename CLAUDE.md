@@ -50,6 +50,11 @@ Nothing in this file is secret: the repository is public.
    `release.sh` bumps the version everywhere, builds, signs, copies to `apk/nook.apk`, and commits.
 4. A build takes about 2 minutes (gradle caches, parallel and the configuration cache are on in `android/gradle.properties`).
 
+## Stress tests (bad wifi, two devices, updates in the middle of things; run only when asked)
+- Website: `node tests/stress/web.js [part of a name]` (real app.js in several browsers, `SEEDS=1,2` picks the random runs). Android: `tests/stress/android.sh <test class path> [part of a name]`
+  runs `PretendTest.kt`, the app's own code. Both talk to `tests/stress/pretend.js`, a pretend Supabase: it does not prove the real access rules. A rule of the real server that
+  matters (like one edit of a post or profile every 15 seconds) has to be written there too.
+
 ## Backend deploys
 - GitHub Actions `Deploy Supabase` (`.github/workflows/supabase.yml`) deploys edge functions when `supabase/**` changes.
   It needs the repo secret `SUPABASE_ACCESS_TOKEN` to be a token that can reach the Mumbai project (a scoped token that does not fails at `supabase link`).

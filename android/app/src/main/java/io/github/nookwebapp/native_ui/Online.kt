@@ -263,10 +263,18 @@ class Online(val app: AppState) {
         val sv = s.sv
         // posts whose words were changed after they went up (the server marks it; removing a photo does not count)
         val editedIds = shown.filter { it.optStr("edited_at") != null }.map { it.optString("id") }.toSet()
+        val mineRow = shown.filter { it.optString("user_id") == me }.associateBy { it.optString("id") }
         s.posts.forEach { p ->
             val r = p.remote ?: return@forEach
             if (p.ra != null) return@forEach
             if (r in editedIds) p.edited = true
+            // words or photos changed on another device are taken over (never over an edit made here since this read began)
+            val now = mineRow[r]
+            if (now != null && !p.ai && !p.sending && (editAt[r] ?: 0L) < feedT0) {
+                if (p.text != now.optString("body")) p.text = now.optString("body")
+                val im = if (now.optBoolean("media_inline") || imgsOf.containsKey(r)) null else parseMedia(now.opt("media_url"))
+                if (im != null && im != p.media && (p.media.isNotEmpty() || p.imgs.isEmpty())) { p.media = im; p.imgs = im }
+            }
             p.lc = lcM[r] ?: 0; p.rpc = rcM[r] ?: 0; p.svc = shareStats.sv[r] ?: 0; p.shc = shareStats.sh[r] ?: 0; p.sharedByMe = r in shareStats.myShared
             p.rp = replyTally[r] ?: 0; p.liked = r in liked; p.reposted = r in reposted
             p.rpAt = if (p.reposted) rpTime[r]?.takeIf { it > 0 } ?: p.rpAt else 0
@@ -281,7 +289,8 @@ class Online(val app: AppState) {
             }
         }
         // my posts that only the server has (made on another device, or lost from this one) come back
-        val known = s.posts.filter { it.remote != null && it.ra == null && !it.prov }.map { it.remote }.toSet()
+        // (one that is here but still waits for its answer is not a second post: its next try settles it)
+        val known = s.posts.filter { it.ra == null && !it.prov }.mapNotNull { it.remote ?: it.rid }.toSet()
         val mineBack = shown.filter { it.optString("user_id") == me && it.optString("id") !in known && it.optString("id") !in s.pendDel.toSet() }
         val backIds = mineBack.map { it.optString("id") }.toSet()
         val pinnedId = meRow.one?.optStr("pinned_post_id")
@@ -589,9 +598,20 @@ class Online(val app: AppState) {
                 if (par != null) row.put("parent_id", par.remote)
                 if (np.rid == null) np.rid = java.util.UUID.randomUUID().toString()
                 row.put("id", np.rid)
+                val sentImgs = np.imgs
                 var r = Sb.insert("posts", row, select = "id")
                 val gotId = if (r.error?.code == "23505") np.rid else r.one?.optString("id")
-                if (r.error?.code == "23505") r = Res(null, null)
+                if (r.error?.code == "23505") {
+                    r = Res(null, null)
+                    // stored by an earlier try, perhaps before the words or photos were changed here: the server gets the newest
+                    val was = Sb.get(Q("posts").select("body, media_url").eq("id", np.rid!!)).one
+                    val old = was?.let { parseMedia(it.opt("media_url")) } ?: emptyList()
+                    if (was != null && (was.optString("body") != row.optString("body") || old != (urls ?: emptyList<String>()))) {
+                        r = Sb.update(Q("posts").eq("id", np.rid!!), JSONObject().put("body", row.optString("body")).put("media_url", row.optStr("media_url") ?: JSONObject.NULL))
+                        val gone = if (r.ok) old.filter { it !in (urls ?: emptyList()) }.mapNotNull { u -> Sb.pathOf(u, "media")?.takeIf { it.startsWith("$me/") } } else emptyList()
+                        if (gone.isNotEmpty()) app.scope.launch { Sb.remove("media", gone) }
+                    }
+                }
                 // deleted on this phone while it was still uploading: it goes from the server again
                 if (r.ok && gotId != null && s.posts.none { it === np }) {
                     s.pendDel.add(gotId); app.persist()
@@ -601,6 +621,11 @@ class Online(val app: AppState) {
                 }
                 if (r.ok && gotId != null) {
                     pendUp.remove(np.id); np.remote = gotId; np.media = urls ?: emptyList(); app.persist()
+                    // edited while it was on its way: the server gets what is on the screen
+                    if (np.text != row.optString("body") || np.imgs != sentImgs) app.scope.launch {
+                        // (the server takes one edit every 15 seconds, so a refused one is sent once more after that)
+                        if (!syncEdit(np, np.text, sentImgs, np.imgs)) { delay(16_000); syncEdit(np, np.text, sentImgs, np.imgs) }
+                    }
                     if (isOwner()) { app.scope.launch { delay(22_000); zenNudge() }; app.scope.launch { delay(50_000); zenNudge() } }
                 } else {
                     val e = r.error
@@ -619,12 +644,16 @@ class Online(val app: AppState) {
                         return@launch
                     }
                     // a definitive refusal from the server is not tried again, so it cannot hold back the posts after it
-                    if (e != null && e.code.isNotEmpty()) np.noRetry = true
+                    // (a busy server, too many requests or a login that just ran out is not a refusal)
+                    if (e != null && refused(e)) np.noRetry = true
                     if (!quiet) app.say("Post will be sent once you're online")
                 }
             } finally { np.sending = false; Keep.end(app.ctx) }
         }
     }
+
+    // a real no from the server, which the next try would only hear again
+    internal fun refused(e: Err) = e.code.isNotEmpty() && "rate_limited" !in e.message && e.status in 400..499 && e.status !in listOf(401, 408, 425, 429)
 
     // retryUnsent(): posts that could not be saved are sent again by themselves when the connection is back
     fun retryUnsent() {
@@ -646,9 +675,9 @@ class Online(val app: AppState) {
     // deleteRemote(): own posts go from the server with their likes, reposts and photos
     suspend fun deleteRemote(items: List<LPost>) {
         val me = uid ?: return
-        val own = items.filter { it.remote != null && it.ra == null && !it.ai }
+        val own = items.filter { (it.remote ?: it.rid) != null && it.ra == null && !it.ai }
         if (own.isEmpty()) return
-        val ids = own.map { it.remote!! }
+        val ids = own.map { (it.remote ?: it.rid)!! }
         val paths = ArrayList<String>()
         fun addPath(u: String) { Sb.pathOf(u, "media")?.takeIf { it.startsWith("$me/") }?.let { paths.add(it) } }
         own.forEach { x -> x.media.forEach { addPath(it) } }
@@ -671,15 +700,28 @@ class Online(val app: AppState) {
     }
 
     // syncEdit(): true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
+    private val editAt = HashMap<String, Long>()
     suspend fun syncEdit(ed: LPost, text: String, origin: List<String>, now: List<String>): Boolean {
-        if (uid == null || ed.remote == null || ed.ra != null || ed.ai) return true
+        val id = ed.remote
+        if (uid == null || id == null || ed.ra != null || ed.ai) return true
+        // while an edit is on its way, and for reads that began before it, the feed leaves these words alone
+        editAt[id] = Long.MAX_VALUE
+        Keep.begin(app.ctx)
+        try { return syncEditNow(ed, text, origin, now) } finally { editAt[id] = System.currentTimeMillis(); Keep.end(app.ctx) }
+    }
+    private suspend fun syncEditNow(ed: LPost, text: String, origin: List<String>, now: List<String>): Boolean {
         val kept = origin.mapIndexedNotNull { i, src -> if (src in now) ed.media.getOrNull(i) else null }
         val added = now.filter { it !in origin }
         val up = if (added.isNotEmpty()) uploadMedia(added) else emptyList()
         if (up == null) { app.say("Photo upload failed, edit wasn't saved"); return false }
         val upPaths = up.mapNotNull { u -> Sb.pathOf(u, "media")?.takeIf { it.startsWith("$uid/") && u !in ed.media } }
         val all = kept + up
-        val r = Sb.update(Q("posts").eq("id", ed.remote!!), JSONObject().put("body", text).put("media_url", if (all.isEmpty()) JSONObject.NULL else JSONArray(all).toString()))
+        var r = Sb.update(Q("posts").eq("id", ed.remote!!), JSONObject().put("body", text).put("media_url", if (all.isEmpty()) JSONObject.NULL else JSONArray(all).toString()))
+        // no answer: the edit may have been saved all the same, so the post is read back
+        if (!r.ok && r.error?.code.isNullOrEmpty()) {
+            val was = Sb.get(Q("posts").select("body, media_url").eq("id", ed.remote!!)).one
+            if (was != null && was.optString("body") == text && parseMedia(was.opt("media_url")) == all) r = Res(null, null)
+        }
         if (!r.ok) {
             // a refused edit leaves the new photos unused (an answer that never came may still have saved it, so they stay then)
             if (upPaths.isNotEmpty() && r.error?.code?.isNotEmpty() == true) app.scope.launch { Sb.remove("media", upPaths) }

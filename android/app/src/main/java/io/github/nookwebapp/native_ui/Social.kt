@@ -402,42 +402,47 @@ suspend fun Online.saveProfile(name0: String, handle0: String, bio: String, avat
         if (!Regex("^[a-z0-9._]{1,15}$").matches(newHandle)) return "Handle: letters, numbers, dots or underscores, up to 15"
     }
     val me = uid
-    if (changed && me != null) {
-        val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("username", newHandle), select = "username, handle_changed_at")
-        val row = r.one
-        if (!r.ok || row == null) {
-            val m = Regex("handle_locked:(\\d+)").find(r.error?.message ?: "")
+    val name = name0.trim().take(15)
+    var bn = banner
+    if (me != null) {
+        // the new pictures go up first, then the whole profile is saved in one step: it is all new or all as it was, never a mix
+        // (the server takes one change of a profile every 15 seconds, so words, photo and banner sent one by one would be refused)
+        val row = org.json.JSONObject().put("bio", bio).put("display_name", name).put("banner_theme", theme)
+        if (changed) row.put("username", newHandle)
+        // a picture already saved on the server is not sent again
+        val newAv = !(avatar == pr.avatar && pr.avSynced == avatar); val newBn = !(banner == pr.banner && pr.bnSynced == banner)
+        val oldAv = pr.avSrv; val oldBn = pr.bnSrv
+        val small = if (newAv && avatar != null) avatarValue(avatar) ?: return "Couldn't upload your profile photo" else null
+        val url = if (newBn && banner != null) bannerUrl(banner) ?: run { if (small != avatar) dropOldFile(small, oldAv); return "Couldn't upload your banner" } else null
+        if (newAv) row.put("avatar", small ?: org.json.JSONObject.NULL)
+        if (newBn) row.put("banner", url ?: org.json.JSONObject.NULL)
+        val r = Sb.update(Q("accounts").eq("id", me), row, select = "username, handle_changed_at")
+        var saved = r.one
+        // no answer: it may have been saved all the same, so the row is read back; the new files stay unless the server really said no
+        if (saved == null && r.error?.code.isNullOrEmpty()) {
+            val cols = (row.keys().asSequence().toSet() + "username" + "handle_changed_at").joinToString(", ")
+            saved = Sb.get(Q("accounts").select(cols).eq("id", me)).one?.takeIf { x -> row.keys().asSequence().all { (x.optStr(it) ?: "") == (row.optStr(it) ?: "") } }
+        }
+        if (saved == null) {
+            val e = r.error; val em = e?.message ?: ""
+            if (e != null && e.code.isNotEmpty()) { if (small != avatar) dropOldFile(small, oldAv); if (url != banner) dropOldFile(url, oldBn) }
+            val m = Regex("handle_locked:(\\d+)").find(em)
             return when {
+                "rate_limited" in em -> "Wait a few seconds to save again"
                 m != null -> "You can change your handle again in " + m.groupValues[1] + if (m.groupValues[1] == "1") " day" else " days"
-                r.error?.code == "23505" -> "That handle is taken"
-                Regex("invalid_handle|handle_required").containsMatchIn(r.error?.message ?: "") -> "That handle is not allowed"
-                else -> "Couldn't save the handle"
+                changed && e?.code == "23505" -> "That handle is taken"
+                changed && Regex("invalid_handle|handle_required").containsMatchIn(em) -> "That handle is not allowed"
+                else -> plainErr(em, "Couldn't save your profile")
             }
         }
-        pr.handle = row.optString("username"); pr.handleChangedAt = row.optStr("handle_changed_at")
+        if (uid != me) return null
+        if (changed) { pr.handle = saved.optString("username"); pr.handleChangedAt = saved.optStr("handle_changed_at") }
+        if (newAv) { pr.avSynced = avatar; dropOldFile(oldAv, small); pr.avSrv = small }
+        if (newBn) { bn = url; pr.bnSynced = url; dropOldFile(oldBn, url); pr.bnSrv = url }
+        if (newAv) app.scope.launch { loadFeed() }
+        rememberAccount(newHandle, name.ifEmpty { newHandle }, if (newAv) small else null)
     } else if (changed) pr.handle = newHandle
-    val was = listOf(pr.name, pr.bio, pr.avatar, pr.banner, pr.bannerTheme)
-    pr.name = name0.trim().take(15); pr.bio = bio; pr.avatar = avatar; pr.banner = banner; pr.bannerTheme = theme
-    if (me != null) {
-        val ue = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("bio", pr.bio).put("display_name", pr.name).put("banner_theme", pr.bannerTheme))
-        if (!ue.ok) { pr.name = was[0]!!; pr.bio = was[1]!!; pr.avatar = was[2]; pr.banner = was[3]; pr.bannerTheme = was[4]!!; return plainErr(ue.error?.message, "Couldn't save your profile") }
-        // a picture already saved on the server is not sent again
-        val oldAv = pr.avSrv; val oldBn = pr.bnSrv
-        if (!(avatar == was[2] && pr.avSynced == avatar)) app.scope.launch {
-            val small = if (avatar == null) null else avatarValue(avatar) ?: run { app.say("Couldn't upload your profile photo"); return@launch }
-            val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("avatar", small ?: org.json.JSONObject.NULL))
-            if (!r.ok) { dropOldFile(small, avatar); app.say("Couldn't save your photo, try again") } else { pr.avSynced = avatar; dropOldFile(oldAv, small); pr.avSrv = small; app.persist() }
-            loadFeed()
-            rememberAccount(pr.handle, pr.name.ifEmpty { pr.handle }, small)
-        }
-        if (!(banner == was[3] && pr.bnSynced == banner)) app.scope.launch {
-            val url = if (banner == null) null else bannerUrl(banner) ?: run { app.say("Couldn't upload your banner"); return@launch }
-            val r = Sb.update(Q("accounts").eq("id", me), org.json.JSONObject().put("banner", url ?: org.json.JSONObject.NULL))
-            if (!r.ok) { dropOldFile(url, banner); app.say("Couldn't save your banner, try again") }
-            else if (pr.banner == banner || pr.banner == url) { pr.bnSynced = url; if (url != null && pr.banner == banner) pr.banner = url; dropOldFile(oldBn, url); pr.bnSrv = url; app.persist() }
-        }
-        rememberAccount(pr.handle, pr.name.ifEmpty { pr.handle }, null)
-    }
+    pr.name = name; pr.bio = bio; pr.avatar = avatar; pr.banner = bn; pr.bannerTheme = theme
     app.persist()
     app.say("Profile saved")
     return null

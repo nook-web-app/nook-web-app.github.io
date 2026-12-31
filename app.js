@@ -39,6 +39,15 @@ let RECOVERY = false;
 // identical reads that are asked for at the same moment (boot starts several parts of the app that each need the same row) share one network call.
 // Only GET and HEAD join, only while the first one is still in flight, and any write clears the list, so a read that starts after a write never gets an older answer.
 const sbInflight = new Map();
+// what is on its way to the server right now, and the messages being sent: an update of the app (a reload) waits for them
+let sbWriting = 0, dmSending = 0;
+function nookBusy() {
+  if (sbWriting > 0 || dmSending > 0) return true;
+  if (typeof S !== "undefined" && S && S.posts.some(p => p.sending)) return true;
+  // something open over the page (a new post, a form, a question), or words in a box that were not sent
+  if (layer.childElementCount) return true;
+  return [...document.querySelectorAll("textarea, .cdock input")].some(x => x.type !== "file" && x.value.trim()) || !!document.querySelector(".cdock img");
+}
 function sbFetch(input, init) {
   const f = (...a) => fetch(...a);
   try {
@@ -46,8 +55,9 @@ function sbFetch(input, init) {
     if (method !== "GET" && method !== "HEAD") {
       // cleared when the write starts and again when it ends, so a read that began while it ran cannot be joined by one that starts after it
       sbInflight.clear();
+      sbWriting++;
       const r = f(input, init);
-      const done = () => sbInflight.clear();
+      const done = () => { sbWriting--; sbInflight.clear(); };
       r.then(done, done);
       return r;
     }
@@ -1951,7 +1961,8 @@ function deletePost(p) {
   const gone = new Set([p.id, ...flat(p.id, 0, []).map(x => x.p.id)]);
   const removed = S.posts.filter(x => gone.has(x.id));
   // Zenith's posts are remembered as deleted so the copy on the server cannot bring them back
-  const rids = removed.filter(x => x.remote && !x.ra && !x.ai).map(x => x.remote);
+  // (a post whose answer never came may be on the server too, under the id made here)
+  const rids = removed.filter(x => (x.remote || x.rid) && !x.ra && !x.ai).map(x => x.remote || x.rid);
   if (rids.length) S.pendDel = (S.pendDel || []).concat(rids);
   const zids = removed.filter(x => x.ai).map(x => x.id);
   if (zids.length) { S.zen.gone = (S.zen.gone || []).concat(zids).slice(-500); }
@@ -1983,11 +1994,11 @@ async function zenDrop(items) {
 }
 async function deleteRemote(items) {
   if (!sbUser) return;
-  const own = items.filter(x => x.remote && !x.ra && !x.ai);
+  const own = items.filter(x => (x.remote || x.rid) && !x.ra && !x.ai);
   if (!own.length) return;
-  const ids = own.map(x => x.remote);
+  const ids = own.map(x => x.remote || x.rid);
   const paths = [];
-  own.forEach(x => (x.media || []).forEach(u => { const p = storagePath(u, "media"); if (p && p.startsWith(sbUser.id + "/")) paths.push(p); }));
+  own.forEach(x => (x.media || []).concat(x.upUrls || []).forEach(u => { const p = storagePath(u, "media"); if (p && p.startsWith(sbUser.id + "/")) paths.push(p); }));
   const { data: rows } = await sb.from("posts").select("id, media_url").in("id", ids).eq("user_id", sbUser.id);
   (rows || []).forEach(r => parseMedia(r.media_url).forEach(u => { const p = storagePath(u, "media"); if (p && p.startsWith(sbUser.id + "/")) paths.push(p); }));
   const { data: kids } = await sb.from("posts").select("id, media_url").in("parent_id", ids).eq("user_id", sbUser.id);
@@ -2006,17 +2017,29 @@ function serverDelete(items) {
   deleteRemote(items).catch(e => toast("It'll be deleted once you're online"));
 }
 // true when the edit is saved (or the post is not on the server yet, so the retry sends the new words)
+const editAt = new Map();
 async function syncEdit(ed, text, origin, now) {
   if (!sbUser || !ed.remote || ed.ra || ed.ai) return true;
+  // while an edit is on its way, and for reads that began before it, the feed leaves these words alone
+  editAt.set(ed.remote, Infinity);
+  try { return await syncEditNow(ed, text, origin, now); } finally { editAt.set(ed.remote, Date.now()); if (editAt.size > 200) editAt.delete(editAt.keys().next().value); }
+}
+async function syncEditNow(ed, text, origin, now) {
   const kept = origin.map((src, i) => (now.includes(src) ? (ed.media || [])[i] : null)).filter(Boolean);
   const added = now.filter(src => !origin.includes(src));
   let up = [];
   try { up = added.length ? await uploadMedia(added) : []; } catch (e) { up = null; }
   if (!up) { toast("Photo upload failed, edit wasn't saved"); return false; }
   const all = kept.concat(up);
-  const { error } = await sb.from("posts").update({ body: text, media_url: all.length ? JSON.stringify(all) : null }).eq("id", ed.remote);
+  const mu = all.length ? JSON.stringify(all) : null;
+  let { error } = await sb.from("posts").update({ body: text, media_url: mu }).eq("id", ed.remote);
+  // no answer: the edit may have been saved all the same, so the post is read back, and its new photos are never removed on a guess
+  if (error && !error.code) {
+    const { data: is } = await sb.from("posts").select("body, media_url").eq("id", ed.remote).maybeSingle();
+    if (is && is.body === text && (is.media_url || null) === mu) error = null;
+  }
   if (error) {
-    if (up.length) sb.storage.from("media").remove(up.map(u => storagePath(u, "media")).filter(Boolean)).then(() => {}, () => {});
+    if (up.length && error.code) sb.storage.from("media").remove(up.map(u => storagePath(u, "media")).filter(Boolean)).then(() => {}, () => {});
     toast(/rate_limited/.test(error.message || "") ? "Wait a few seconds to edit again" : "Couldn't save the edit, try again");
     return false;
   }
@@ -3942,7 +3965,7 @@ async function loadFeedNow(pre) {
       bannerUrl(src).then(url => {
         if (!url || S.profile.banner !== src) return;
         S.profile.banner = url; persist();
-        sb.from("accounts").update({ banner: url }).eq("id", sbUser.id).then(({ error }) => { if (error) dropOldFile(url, null); });
+        sb.from("accounts").update({ banner: url }).eq("id", sbUser.id).then(({ error }) => { if (error && error.code) dropOldFile(url, null); });
       });
     }
     if (changed) { persist(); renderRail(); }
@@ -3982,9 +4005,17 @@ async function loadFeedNow(pre) {
   const localByRemote = new Map(S.posts.filter(p => p.remote && !p.ra).map(p => [p.remote, p.id]));
   // posts whose words were changed after they went up (the server marks it; removing a photo does not count)
   const editedIds = new Set(shown.filter(p => p.edited_at).map(p => p.id));
+  const mineRow = new Map(shown.filter(p => p.user_id === sbUser.id).map(p => [p.id, p]));
   S.posts.forEach(p => {
     if (!p.remote || p.ra) return;
     if (editedIds.has(p.remote)) p.edited = true;
+    // words or photos changed on another device are taken over (never over an edit made here since this read began)
+    const now = mineRow.get(p.remote);
+    if (now && !p.ai && !p.sending && !((editAt.get(p.remote) || 0) >= feedT0)) {
+      if (p.text !== (now.body || "")) p.text = now.body || "";
+      const im = now.media_inline || now._imgs ? null : parseMedia(now.media_url);
+      if (im && Array.isArray(p.media) && JSON.stringify(im) !== JSON.stringify(p.media)) { p.media = im; p.imgs = im.slice(); }
+    }
     p.lc = lc.get(p.remote) || 0;
     p.rpc = rc.get(p.remote) || 0;
     p.svc = svc.get(p.remote) || 0; p.shc = shc.get(p.remote) || 0; p.sharedByMe = shMine.has(p.remote);
@@ -4004,7 +4035,8 @@ async function loadFeedNow(pre) {
     };
   });
   // my posts that only the server has (made on another device, or lost from this one) come back
-  const known = new Set(S.posts.filter(p => p.remote && !p.ra && !p._prov).map(p => p.remote));
+  // (one that is here but still waits for its answer is not a second post: its next try settles it)
+  const known = new Set(S.posts.filter(p => (p.remote || p.rid) && !p.ra && !p._prov).map(p => p.remote || p.rid));
   const mineBack = shown.filter(p => p.user_id === sbUser.id && !known.has(p.id) && !pend.has(p.id));
   const backIds = new Set(mineBack.map(p => p.id));
   const back = mineBack.map(p => ({
@@ -4486,11 +4518,26 @@ async function pushPostNow(np, par, hasImgs, quiet) {
   // the id is made here and kept, so a send that is repeated after a lost answer can never make a second post
   if (!np.rid) np.rid = crypto.randomUUID();
   row.id = np.rid;
+  const sentImgs = np.imgs;
   let { data, error } = await sb.from("posts").insert(row).select("id").single();
-  if (error && error.code === "23505") { data = { id: np.rid }; error = null; }
+  if (error && error.code === "23505") {
+    data = { id: np.rid }; error = null;
+    // stored by an earlier try, perhaps before the words or photos were changed here: the server gets the newest
+    const { data: is } = await sb.from("posts").select("body, media_url").eq("id", np.rid).maybeSingle(), mu = row.media_url || null;
+    if (is && ((is.body || "") !== row.body || (is.media_url || null) !== mu)) {
+      ({ error } = await sb.from("posts").update({ body: row.body, media_url: mu }).eq("id", np.rid));
+      const old = error ? [] : parseMedia(is.media_url).filter(u => !(urls || []).includes(u)).map(u => storagePath(u, "media")).filter(p => p && p.startsWith(sbUser.id + "/"));
+      if (old.length) sb.storage.from("media").remove(old).then(() => {}, () => {});
+    }
+  }
   // deleted on this phone while it was still uploading: it goes from the server again
   if (!error && data && !S.posts.includes(np)) { S.pendDel = (S.pendDel || []).concat(data.id); persist(); serverDelete([{ remote: data.id, media: urls || [] }]); return; }
-  if (!error && data) { np.remote = data.id; np.media = urls || []; delete np.upUrls; persist(); if (isOwner()) { setTimeout(zenNudge, 22000); setTimeout(zenNudge, 50000); } }
+  if (!error && data) {
+    np.remote = data.id; np.media = urls || []; delete np.upUrls; persist();
+    // edited while it was on its way: the server gets what is on the screen
+    // (the server takes one edit every 15 seconds, so a refused one is sent once more after that)
+    if ((np.text || "") !== row.body || np.imgs !== sentImgs) syncEdit(np, np.text || "", sentImgs || [], np.imgs || []).then(ok => { if (!ok) setTimeout(() => syncEdit(np, np.text || "", sentImgs || [], np.imgs || []), 16000); });
+    if (isOwner()) { setTimeout(zenNudge, 22000); setTimeout(zenNudge, 50000); } }
   else {
     // a lost reply (no error code) may still have stored the post, so its photos are kept
     if (urls && urls.length && error && error.code) { delete np.upUrls; sb.storage.from("media").remove(urls.map(u => storagePath(u, "media")).filter(Boolean)).then(() => {}, () => {}); }
@@ -4567,7 +4614,9 @@ function openCompose(o) {
         syncEdit(ed, text, origin, imgs.slice()).then(ok => { if (!ok) { ed.text = was.text; ed.imgs = was.imgs; ed.edited = was.edited; persist(); render(); } });
         // only a change of the words marks it as edited (removing or adding a photo does not)
         ed.edited = !!ed.edited || text !== was.text;
-        ed.text = text; ed.imgs = imgs.slice();
+        // photos put up by an earlier try belong to the older set
+        if (!ed.remote && (imgs.length !== origin.length || imgs.some((x, i) => x !== origin[i]))) delete ed.upUrls;
+        ed.text = text; if (imgs.length !== origin.length || imgs.some((x, i) => x !== origin[i])) ed.imgs = imgs.slice();
       }
       else {
         const np = { id: uid(), text, t: Date.now(), imgs: imgs.slice(), parent: parent ? parent.id : null, liked: false, reposted: false, saved: false, pinned: false };
@@ -4797,40 +4846,46 @@ function editProfile() {
       }
       m.act.disabled = true;
       try {
-        if (handleChanged && sbUser) {
-          const { data, error } = await sb.from("accounts").update({ username: newHandle }).eq("id", sbUser.id).select("username, handle_changed_at").single();
-          if (error || !data) { toast(handleErr(error)); return; }
-          pr.handle = data.username;
-          pr.handleChangedAt = data.handle_changed_at;
-        } else if (handleChanged) pr.handle = newHandle;
-        const was = { name: pr.name, bio: pr.bio, avatar: pr.avatar, banner: pr.banner, bannerTheme: pr.bannerTheme };
-        pr.name = name.value.trim().slice(0, 15);
-        pr.bio = bio.value;
-        pr.avatar = avatarData;
-        pr.banner = bannerData;
-        pr.bannerTheme = themeVal;
+        const nm = name.value.trim().slice(0, 15), bi = bio.value, th = themeVal;
+        let av = avatarData, bn = bannerData;
         if (sbUser) {
           const uid0 = sbUser.id;
-          // the editor only closes when the server took the change; otherwise it stays open with what was typed
-          const { error: ue } = await sb.from("accounts").update({ bio: pr.bio, display_name: pr.name, banner_theme: pr.bannerTheme }).eq("id", uid0);
-          if (ue) { Object.assign(pr, was); toast(plainErr(ue, "Could not save your profile")); return; }
+          // the new pictures go up first, then the whole profile is saved in one step: it is all new or all as it was, never a mix
+          // (the server takes one change of a profile every 15 seconds, so words, photo and banner sent one by one would be refused)
+          const row = { bio: bi, display_name: nm, banner_theme: th };
+          if (handleChanged) row.username = newHandle;
           // a picture already saved on the server (same as the last saved one) is not sent again
-          const avSrc = pr.avatar;
-          if (avSrc === was.avatar && pr.avSynced === avSrc) { /* unchanged and already saved */ } else avatarValue(pr.avatar).then(async small => {
-            if (small === undefined) { toast("Couldn't upload your profile photo"); return; }
-            const oldAv = await oldFileOf(uid0, "avatar");
-            if (sbUser) sb.from("accounts").update({ avatar: small }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your photo, try again"); dropOldFile(small, oldAv); } else { pr.avSynced = avSrc; dropOldFile(oldAv, small); persist(); } loadFeed(); if (sbUser && sbUser.id === uid0) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: small }).catch(() => {}); });
-          }).catch(() => toast("Couldn't upload your profile photo"));
-          const src = pr.banner;
-          if (src === was.banner && pr.bnSynced === src) { /* unchanged and already saved */ } else bannerUrl(src).then(async url => {
-            if (url === undefined) { toast("Couldn't upload your banner"); return; }
-            const oldBn = await oldFileOf(uid0, "banner");
-            sb.from("accounts").update({ banner: url }).eq("id", uid0).then(({ error }) => { if (error) { toast("Couldn't save your banner, try again"); if (url !== src) dropOldFile(url, oldBn); } else if (pr.banner === src || pr.banner === url) { pr.bnSynced = url || null; dropOldFile(oldBn, url); persist(); } });
-            if (url && pr.banner === src && url !== src) { pr.banner = url; persist(); }
-          }).catch(() => toast("Couldn't upload your banner"));
-        }
+          const newAv = !(av === pr.avatar && pr.avSynced === av), newBn = !(bn === pr.banner && pr.bnSynced === bn);
+          if (newAv || newBn) toast("Saving...");
+          const [small, url, oldAv, oldBn] = await Promise.all([
+            newAv ? avatarValue(av).catch(() => undefined) : null, newBn ? bannerUrl(bn).catch(() => undefined) : null,
+            newAv ? oldFileOf(uid0, "avatar") : null, newBn ? oldFileOf(uid0, "banner") : null]);
+          const undo = () => { if (newAv && small && small !== av) dropOldFile(small, oldAv); if (newBn && url && url !== bn) dropOldFile(url, oldBn); };
+          if (newAv && small === undefined || newBn && url === undefined) { undo(); toast(newAv && small === undefined ? "Couldn't upload your profile photo" : "Couldn't upload your banner"); return; }
+          if (newAv) row.avatar = small;
+          if (newBn) row.banner = url;
+          // the editor only closes when the server took the change; otherwise it stays open with what was typed
+          let { data, error } = await sb.from("accounts").update(row).eq("id", uid0).select("username, handle_changed_at").single();
+          // no answer: it may have been saved all the same, so the row is read back; the new files stay unless the server really said no
+          if (error && !error.code) {
+            const { data: is } = await sb.from("accounts").select("handle_changed_at, " + Object.keys(row).concat(handleChanged ? [] : ["username"]).join(", ")).eq("id", uid0).maybeSingle();
+            if (is && Object.keys(row).every(k => (is[k] || null) === (row[k] || null))) { data = is; error = null; }
+          }
+          if (error || !data) {
+            if (error && error.code) undo();
+            const em = String((error && error.message) || "");
+            toast(/rate_limited/.test(em) ? "Wait a few seconds to save again" : handleChanged && (/handle|username/.test(em) || error && error.code === "23505") ? handleErr(error) : plainErr(error, "Could not save your profile"));
+            return;
+          }
+          if (!sbUser || sbUser.id !== uid0) return;
+          if (handleChanged) { pr.handle = data.username; pr.handleChangedAt = data.handle_changed_at; }
+          if (newAv) { pr.avSynced = av; dropOldFile(oldAv, small); }
+          if (newBn) { bn = url; pr.bnSynced = url || null; dropOldFile(oldBn, url); }
+          if (newAv) loadFeed();
+        } else if (handleChanged) pr.handle = newHandle;
+        pr.name = nm; pr.bio = bi; pr.avatar = av; pr.banner = bn; pr.bannerTheme = th;
         persist(); close(); render(); toast("Profile saved");
-        if (sbUser) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: pr.avatar }).catch(() => {});
+        if (sbUser) rememberAccount({ username: pr.handle, name: pr.name || pr.handle, avatar: "avatar" in pr ? pr.avatar : null }).catch(() => {});
       } finally { m.act.disabled = false; }
     }
   });
@@ -7180,8 +7235,12 @@ async function ensureE2E() {
     throw new Error(LOCKED_MSG);
   }
   if (!data || !data.public_key) {
-    const { error } = await sb.from("accounts").update({ public_key: k.pub }).eq("id", sbUser.id);
+    // only while the account still has none: another device that is opened at the same moment may have been first
+    const { error } = await sb.from("accounts").update({ public_key: k.pub }).eq("id", sbUser.id).is("public_key", null);
     if (error) throw error;
+    const { data: now, error: ne } = await sb.from("accounts").select("public_key").eq("id", sbUser.id).maybeSingle();
+    if (ne || !now) throw new Error("network");
+    if (now.public_key !== k.pub) return ensureE2E();
   }
   watchLinks();
   // asks the browser not to drop the key by itself when the phone runs low on space (it cannot stop a person clearing the data)
@@ -7492,7 +7551,21 @@ async function openRows(rows, otherId, waitFor, wait) {
   if (jobs.length && wait) await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 6000))]);
   return out;
 }
-async function sendDm(otherId, text, srcs, dims) {
+// a message whose answer was lost: its sealed text and its photo are unlike any other, so the server's copy can be told for certain
+// (never by its words: the same words may have been sent a moment before). Kept until the chat could be read again, so nothing is sent twice
+const dmLost = new Map();
+const dmSame = (m, tr) => m.sender_id === sbUser.id && (tr.url ? (m.media || []).some(x => x.url === tr.url) : !!tr.body && m.body === tr.body);
+async function dmFindLost(otherId, tries) {
+  if (!tries.length) return null;
+  const rows = await withTimeout(dmThread(otherId, true), 6000);
+  for (const tr of tries) { const m = rows.find(x => dmSame(x, tr)); if (m) return { m, tr }; }
+  return null;
+}
+async function sendDm(otherId, text, srcs, dims, trace) {
+  dmSending++;
+  try { return await sendDmNow(otherId, text, srcs, dims, trace || {}); } finally { dmSending--; }
+}
+async function sendDmNow(otherId, text, srcs, dims, trace) {
   // the key of this phone must be known to the other person before a message is sealed with it
   // checked at most once a minute, not for every message
   if (Date.now() - e2eOkAt > 60000) { let ok = true; await ensureE2E().catch(() => { ok = false; }); if (ok) e2eOkAt = Date.now(); }
@@ -7514,6 +7587,7 @@ async function sendDm(otherId, text, srcs, dims) {
       media.push({ url: sb.storage.from(DM_BUCKET).getPublicUrl(path).data.publicUrl, type: blob.type || "", w: d.w || null, h: d.h || null, iv: toB64(iv), ...(d.post ? { post: true } : {}) });
     }
     const body = text ? await sealText(otherId, text) : "";
+    trace.body = body; trace.url = media.length ? media[0].url : null;
     inserting = true;
     const { data, error } = await sb.from("messages").insert({ sender_id: sbUser.id, recipient_id: otherId, body, media }).select("id, sender_id, recipient_id, body, media, created_at, read_at").single();
     if (error) throw error;
@@ -8078,22 +8152,30 @@ function dmV(c) {
       row._sig = dmSig(saved);
       row._m = Object.assign({}, saved, { text });
     };
+    const trace = { text, n: srcs.length };
     try {
+      // an earlier try of this same message that had no answer: when the server has it, it is not sent again
+      const before = (dmLost.get(c.id) || []).filter(x => x.text === text && x.n === srcs.length);
+      if (before.length) {
+        const hit = await dmFindLost(c.id, before);
+        dmLost.set(c.id, dmLost.get(c.id).filter(x => !before.includes(x)));
+        if (hit) { landed(hit.m); busy = false; draw(); return; }
+      }
       // a link is sent after its preview is ready, so the other person gets the card at once
       const lk = firstUrl(text);
       if (lk && !(S.previews[lk] && S.previews[lk].v)) await Promise.race([getPreview(lk), new Promise(r => setTimeout(r, 4500))]);
-      const sentP = sendDm(c.id, text, srcs, dims);
+      const sentP = sendDm(c.id, text, srcs, dims, trace);
       if (zOn() && /@zenith/i.test(text)) zenInDm(text, sentP, srcs);
       const saved = await sentP;
       landed(saved);
     } catch (e) {
       // the answer may have been lost after the server saved the message: the chat is checked before the text is given back, so it is never sent twice
-      if (!srcs.length) {
+      // (an answer that said no has a code: then nothing was stored)
+      if ((trace.body || trace.url) && !(e && e.code)) {
         try {
-          const rows = await withTimeout(dmThread(c.id, true), 6000);
-          const recent = rows.filter(m => m.sender_id === me && Date.now() - Date.parse(m.created_at) < 120000 && !list.querySelector('[data-mid="' + m.id + '"]'));
-          for (const m of recent.reverse()) { if ((await openText(c.id, m.body)) === text) { landed(m); busy = false; draw(); return; } }
-        } catch (x) {}
+          const hit = await dmFindLost(c.id, [trace]);
+          if (hit) { landed(hit.m); busy = false; draw(); return; }
+        } catch (x) { dmLost.set(c.id, (dmLost.get(c.id) || []).concat(trace).slice(-10)); }
       }
       row.remove();
       if (!list.querySelector("[data-mid], .tmpm")) hint("No messages yet. Say hi.");
@@ -8578,6 +8660,18 @@ function onIncomingMsg(payload) {
     openText(m.sender_id, m.body, true).then(zUn).then(t => alertMe(nickOf(m.sender_id) || a.name, dmGist(t, m.media, false), () => openDm(m.sender_id)));
   });
 }
+function onOwnMsg(payload) {
+  const m = payload.new;
+  inboxStale(); threadRuns.delete(m.recipient_id);
+  if (refreshChat) refreshChat();
+  // a message this very device is sending has its bubble already: it is waited for, so the chat never shows it twice
+  const go = n => {
+    if (!liveDm || liveDm.id !== m.recipient_id) return;
+    if (dmSending > 0 && n < 40) { setTimeout(() => go(n + 1), 250); return; }
+    liveDm.add(m);
+  };
+  setTimeout(() => go(0), dmSending > 0 ? 250 : 0);
+}
 function onIncomingNote(payload) {
   const n = payload.new;
   refreshBadge(true);
@@ -8744,6 +8838,9 @@ function startRealtime() {
   // a dropped connection is opened again by itself, a little later each time it fails
   const ch = sb.channel("nook-" + sbUser.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "recipient_id=eq." + sbUser.id }, onIncomingMsg)
+    // what this account sends or reads on another device shows here as well
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "sender_id=eq." + sbUser.id }, onOwnMsg)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: "recipient_id=eq." + sbUser.id }, () => { inboxStale(); refreshBadge(); if (refreshChat) refreshChat(); })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: "user_id=eq." + sbUser.id }, onIncomingNote)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "bans", filter: "user_id=eq." + sbUser.id }, () => showBanned())
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "mod_notices", filter: "user_id=eq." + sbUser.id }, p => showModNotice(p.new))
@@ -8902,6 +8999,10 @@ async function boot() {
         cm.forEach((x, k) => idbSig.set(k, zenHash(x)));
         S.posts = (Array.isArray(S.pids) ? S.pids : []).map(i => pm.get("p:" + i)).filter(Boolean);
         S.chats = (Array.isArray(S.cids) ? S.cids : []).map(i => cm.get("c:" + i)).filter(Boolean);
+        // own posts and chats saved by another tab whose list was written over by this one's (something deleted has no record any more)
+        const pin = new Set(S.pids || []), cin = new Set(S.cids || []);
+        pm.forEach(x => { if (!pin.has(x.id) && !x.ra && !x.ai) S.posts.push(x); });
+        cm.forEach(x => { if (!cin.has(x.id)) S.chats.push(x); });
         delete S.pids; delete S.cids;
       } else idbLegacy = true;
       // pictures stay as ids (a name that is missing from the store is dropped, as before); only the profile pictures are loaded now
@@ -9174,14 +9275,45 @@ async function noteExtra(ns, key, r) {
   const docs = xDocs();
   if (r.deleted || !docs[r.id]) return false;
   const known = ns.pushed[r.id], cur = docs[r.id];
-  // changed on this phone since the last sync: this phone wins and the change goes up
-  if (known && known !== xSig(cur)) return false;
   const p = await noteOpenP(key, r.body, r.id);
-  if (JSON.stringify(p) === JSON.stringify(cur)) { ns.pushed[r.id] = xSig(cur); return false; }
-  xApply(r.id, p, !known);
-  ns.pushed[r.id] = xSig(xDocs()[r.id]);
+  const base = (ns.base || (ns.base = {}))[r.id], at = ns.at || (ns.at = {});
+  at[r.id] = r.updated_at;
+  if (JSON.stringify(p) === JSON.stringify(cur)) { ns.pushed[r.id] = xSig(cur); ns.base[r.id] = p; return false; }
+  // changed on this phone since the last sync, and on another one too: both changes are kept (see xMerge), and the result goes up
+  if (known && known !== xSig(cur)) {
+    if (base && JSON.stringify(base) === JSON.stringify(p)) return false;
+    xApply(r.id, xMerge(r.id, base, cur, p), false);
+    ns.pushed[r.id] = xSig(p);
+  } else {
+    xApply(r.id, p, !known);
+    ns.pushed[r.id] = known ? xSig(xDocs()[r.id]) : xSig(p);
+  }
+  ns.base[r.id] = p;
   ns.extra = true;
   return true;
+}
+// xMerge(): what this phone has (l) and what another one saved (r), both made from the same earlier copy (b). Added on one side stays,
+// removed on one side goes; a single value (a theme, a name) is this phone's when it was changed here. Without an earlier copy nothing is removed
+function xMergeSet(b, l, r) {
+  const B = new Set(b || []), L = new Set(l), R = new Set(r);
+  return r.filter(x => L.has(x) || !B.has(x)).concat(l.filter(x => !R.has(x) && !B.has(x)));
+}
+function xMerge(id, b, l, r) {
+  // the Android app writes the same parts in another order: that is not a change
+  const J = v => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x));
+  const mine = (k, B, L, R) => (J(L[k]) !== J((B || R)[k]) ? L[k] : R[k]);
+  if (id === "x:saved") return { ids: xMergeSet(b && b.ids, l.ids || [], r.ids || []).sort() };
+  if (id === "x:lists") {
+    const of = d => new Map(((d && d.lists) || []).map(x => [x.id, x])), B = of(b), L = of(l), R = of(r);
+    return { lists: xMergeSet([...B.keys()], [...L.keys()], [...R.keys()]).map(k => {
+      const x = L.get(k), y = R.get(k), z = B.get(k);
+      return !x ? y : !y ? x : { id: k, name: mine("name", z, x, y), desc: mine("desc", z, x, y), rids: xMergeSet(z && z.rids, x.rids || [], y.rids || []) };
+    }) };
+  }
+  const out = {};
+  Object.keys(l).forEach(k => { out[k] = mine(k, b, l, r); });
+  if (b) ["hidden", "dmPins"].forEach(k => { out[k] = xMergeSet(b[k], l[k] || [], r[k] || []); });
+  return out;
 }
 // saved posts and list entries that are not among the newest posts are fetched, and the flags follow the posts that are here
 // ids the server did not return (removed or hidden posts) are not asked for again during this visit, so the next hundred get their turn
@@ -9465,11 +9597,24 @@ async function notesPush(ns, key) {
       const id = "p:" + p.id, sig = privSig(p);
       if (ns.pushed[id] !== sig) xrows.push({ id, sig, row: { owner_id: sbUser.id, id, body: await noteSeal(key, { i: p.id, pa: p.parent, x: p.text || "", t: p.t, l: !!p.liked, r: !!p.reposted, s: !!p.saved }, id), media: [], deleted: false } });
     }
-    if (xrows.length) {
-      const { error } = await sb.from("notes_self").upsert(xrows.map(x => x.row), { onConflict: "owner_id,id" });
+    // settings, saved posts and lists are shared by all devices: the copy that was read is the only one that may be written over. When
+    // another device was faster nothing is written, and the next round reads its copy and puts both together
+    const at = ns.at || (ns.at = {}), base = ns.base || (ns.base = {});
+    for (const x of xrows.filter(x => xd[x.id] && at[x.id])) {
+      const { data, error } = await sb.from("notes_self").update({ body: x.row.body, media: [], deleted: false }).eq("owner_id", sbUser.id).eq("id", x.id).eq("updated_at", at[x.id]).select("updated_at");
+      if (error) throw error;
+      if (!data || !data.length) { delete at[x.id]; notesAgain = true; continue; }
+      notesPushed = true;
+      at[x.id] = data[0].updated_at; base[x.id] = xd[x.id]; ns.pushed[x.id] = x.sig;
+      x.done = true;
+    }
+    const rest = xrows.filter(x => !x.done && !(xd[x.id] && notesAgain));
+    if (rest.length) {
+      const { data, error } = await sb.from("notes_self").upsert(rest.map(x => x.row), { onConflict: "owner_id,id" }).select("id, updated_at");
       if (error) throw error;
       notesPushed = true;
-      xrows.forEach(x => { ns.pushed[x.id] = x.sig; });
+      rest.forEach(x => { ns.pushed[x.id] = x.sig; if (xd[x.id]) base[x.id] = xd[x.id]; });
+      (data || []).forEach(r => { if (xd[r.id]) at[r.id] = r.updated_at; });
     }
   }
   if (stale.length) sb.storage.from(DM_BUCKET).remove(stale).then(() => {}, () => {});

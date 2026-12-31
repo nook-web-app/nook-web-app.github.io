@@ -46,19 +46,19 @@ class MediaStressTest {
         for (share in listOf(0.05, 0.5, 0.95)) {
             BadNet.reset(6_000_000)
             val a = File(dir, "a$share").apply { mkdirs() }; val b = File(dir, "b$share").apply { mkdirs() }
-            var copied = false; var had = 0L
+            var copied = false
             BadNet.onSent = { n -> if (n > 6_000_000 * share) synchronized(this) { if (!copied) { copied = true
                 // the note of the places is copied first: the bytes on the disk are then never behind it
                 File(a, "v.at").copyTo(File(b, "v.at")); File(a, "v").copyTo(File(b, "v")) } } }
             MediaGrab.fastDownload("http://site.test/v.mp4?sig=1", emptyMap(), File(a, "v"), 6_000_000) { }
             BadNet.onSent = {}; BadNet.sent.set(0)
-            var first = 0L
+            val had = java.util.concurrent.atomic.AtomicLong()
             val kept = java.nio.ByteBuffer.wrap(File(b, "v.at").readBytes()).asLongBuffer().let { l -> (5 until l.limit()).sumOf { l.get(it) - (it - 5) * 500_000L } }
             org.junit.Assert.assertTrue("something was kept", share < 0.5 || kept > 0)
-            MediaGrab.fastDownload("http://site.test/v.mp4?sig=2", emptyMap(), File(b, "v"), 6_000_000) { n -> if (first == 0L) first = n; had += n }
+            MediaGrab.fastDownload("http://site.test/v.mp4?sig=2", emptyMap(), File(b, "v"), 6_000_000) { n -> had.addAndGet(n) }
             assertArrayEquals(BadNet.data, File(b, "v").readBytes())
-            org.junit.Assert.assertEquals("the bar ends at the full size", 6_000_000L, had)
-            println("killed at $share: kept ${first / 1000} KB, fetched ${BadNet.sent.get() / 1000} KB")
+            org.junit.Assert.assertEquals("the bar ends at the full size", 6_000_000L, had.get())
+            println("killed at $share: kept ${kept / 1000} KB, fetched ${BadNet.sent.get() / 1000} KB")
             org.junit.Assert.assertEquals("only what was missing is fetched", 6_000_000L, kept + BadNet.sent.get())
         }
     }

@@ -21,8 +21,17 @@
   };
   const applyWhenHidden = w => {
     const go = () => { accepted = true; (reg && reg.waiting || w).postMessage("skip"); };
-    if (document.visibilityState === "hidden") go();
-    else document.addEventListener("visibilitychange", function f() { if (document.visibilityState === "hidden") { document.removeEventListener("visibilitychange", f); go(); } });
+    // taking the new version reloads the page: that waits until nothing is on its way to the server and no words are left in a box
+    // (looked at again every few seconds while the app is in the background, and the next time it goes there)
+    let tm = 0, gone = false;
+    const look = () => {
+      clearTimeout(tm);
+      if (gone || document.visibilityState !== "hidden") return;
+      if (nookBusy()) { tm = setTimeout(look, 3000); return; }
+      gone = true; document.removeEventListener("visibilitychange", look); go();
+    };
+    document.addEventListener("visibilitychange", look);
+    look();
   };
   const ask = async (w, manual) => {
     if (asked || !w || !navigator.serviceWorker.controller) return;
@@ -33,7 +42,8 @@
     const forced = kind === "required";
     if (forced) applyWhenHidden(w);
     const close = () => { if (forced) return; asked = false; dismiss(scrim, sh); };
-    const go = () => { accepted = true; (reg && reg.waiting || w).postMessage("skip"); dismiss(scrim, sh); };
+    // asked for by hand: the sheet closes, and what is still being sent is waited for
+    const go = () => { accepted = true; dismiss(scrim, sh); const send = () => { if (nookBusy()) { setTimeout(send, 1000); return; } (reg && reg.waiting || w).postMessage("skip"); }; setTimeout(send, 400); };
     const scrim = h("div", { class: "scrim", onclick: close });
     const sh = h("div", { class: "sheet", role: "dialog" },
       h("div", { class: "grab" }, h("i")),

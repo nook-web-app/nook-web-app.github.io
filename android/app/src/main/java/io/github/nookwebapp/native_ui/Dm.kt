@@ -1081,6 +1081,7 @@ fun Online.startRealtime() {
         .onInsert("notifications", "user_id=eq.$me") { onIncomingNote(it) }
         .onInsert("bans", "user_id=eq.$me") { showBanned(Sb.user?.email) }
         .onInsert("mod_notices", "user_id=eq.$me") { showModNotice(it) }
+        .ready { refreshBadge(false); app.scope.launch { runCatching { warmInbox() }; dm.live?.let { runCatching { refreshLive(it) } } } }
         .subscribe { st -> dm.rtOk = st == Rt.St.SUBSCRIBED }
     dm.delChan = Rt.channel("dmdel-$me", private = true).onBroadcast("del") { p -> onDeletedMsg(p.optLong("id")) }.subscribe()
     dm.tpChan = Rt.channel("tp-$me", private = true).onBroadcast("typing") { p -> onTyping(p.optStr("from"), if (p.has("on")) p.optBoolean("on") else null) }.subscribe()

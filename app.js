@@ -4851,7 +4851,7 @@ function editProfile() {
         if (sbUser) {
           const uid0 = sbUser.id;
           // the new pictures go up first, then the whole profile is saved in one step: it is all new or all as it was, never a mix
-          // (the server takes one change of a profile every 15 seconds, so words, photo and banner sent one by one would be refused)
+          // (the server takes only so many changes of a profile a minute, so words, photo and banner sent one by one would be refused)
           const row = { bio: bi, display_name: nm, banner_theme: th };
           if (handleChanged) row.username = newHandle;
           // a picture already saved on the server (same as the last saved one) is not sent again

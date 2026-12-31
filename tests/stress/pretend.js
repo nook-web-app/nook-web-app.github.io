@@ -105,11 +105,12 @@ class Pretend {
     }
     const l = rows.filter(hit);
     if (method === "PATCH") {
-      // one edit of a post or a profile every 15 seconds, as the real triggers do
+      // one edit of a post every 15 seconds and ten changes of a profile a minute, as the real triggers do
       const cols = name === "posts" ? ["body", "media_url"] : name === "accounts" ? ["bio", "display_name", "avatar", "banner", "username"] : [];
       const edits = l.filter(r => cols.some(c => c in body && (body[c] ?? null) !== (r[c] ?? null)));
-      if (edits.some(r => r._edit && Date.now() - r._edit < 15000)) return out({ code: "P0001", message: "rate_limited" }, 400);
-      edits.forEach(r => { Object.defineProperty(r, "_edit", { value: Date.now(), writable: true, configurable: true, enumerable: false }); });
+      if (name === "accounts") { const now = Date.now(); if (edits.some(r => r._edit && now - r._edit < 60000 && r._n >= 10)) return out({ code: "P0001", message: "rate_limited" }, 400); edits.forEach(r => { const on = r._edit && now - r._edit < 60000; for (const [k, v] of [["_n", on ? r._n + 1 : 1], ["_edit", on ? r._edit : now]]) Object.defineProperty(r, k, { value: v, writable: true, configurable: true, enumerable: false }); }); }
+      else if (edits.some(r => r._edit && Date.now() - r._edit < 15000)) return out({ code: "P0001", message: "rate_limited" }, 400);
+      if (name === "posts") edits.forEach(r => { Object.defineProperty(r, "_edit", { value: Date.now(), writable: true, configurable: true, enumerable: false }); });
       l.forEach(r => { Object.assign(r, body, { updated_at: this.now() }); if (name === "posts" && "body" in body) r.edited_at = this.now(); this.live("UPDATE", name, r); }); return back || single ? give(l) : out(undefined, 204); }
     if (method === "DELETE") { this.t[name] = rows.filter(r => !l.includes(r)); if (name === "messages") l.forEach(r => [r.sender_id, r.recipient_id].forEach(u => this.cast("dmdel-" + u, "del", { id: r.id }))); return back || single ? give(l) : out(undefined, 204); }
     return out({}, 405);

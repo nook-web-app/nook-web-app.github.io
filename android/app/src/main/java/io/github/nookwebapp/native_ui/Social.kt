@@ -406,7 +406,7 @@ suspend fun Online.saveProfile(name0: String, handle0: String, bio: String, avat
     var bn = banner
     if (me != null) {
         // the new pictures go up first, then the whole profile is saved in one step: it is all new or all as it was, never a mix
-        // (the server takes one change of a profile every 15 seconds, so words, photo and banner sent one by one would be refused)
+        // (the server takes only so many changes of a profile a minute, so it is not split into several)
         val row = org.json.JSONObject().put("bio", bio).put("display_name", name).put("banner_theme", theme)
         if (changed) row.put("username", newHandle)
         // a picture already saved on the server is not sent again

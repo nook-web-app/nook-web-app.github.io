@@ -20,6 +20,9 @@ object Rt {
         internal val changeFns = mutableListOf<(JSONObject) -> Unit>()
         internal val casts = mutableMapOf<String, (JSONObject) -> Unit>()
         internal var onStatus: (St) -> Unit = {}
+        // the database starts to send a moment after the channel is joined: what happened in between is asked for then
+        internal var onReady: () -> Unit = {}
+        fun ready(fn: () -> Unit) = apply { onReady = fn }
         internal var joinRef: String? = null
         internal var joined = false
         val topic get() = "realtime:$name"
@@ -193,7 +196,7 @@ object Rt {
             "broadcast" -> { val e = p.optString("event"); val fn = ch.casts[e] ?: return; runCatching { fn(p.optJSONObject("payload") ?: JSONObject()) } }
             "phx_error" -> { ch.joined = false; ch.onStatus(St.CHANNEL_ERROR) }
             "phx_close" -> { ch.joined = false; ch.onStatus(St.CLOSED) }
-            "system" -> if (p.optString("status") == "error") { ch.joined = false; ch.onStatus(St.CHANNEL_ERROR) }
+            "system" -> if (p.optString("status") == "ok" && p.optString("extension") == "postgres_changes") runCatching { ch.onReady() } else if (p.optString("status") == "error") { ch.joined = false; ch.onStatus(St.CHANNEL_ERROR) }
         }
     }
 }

@@ -53,7 +53,10 @@ Nothing in this file is secret: the repository is public.
 ## Stress tests (bad wifi, two devices, updates in the middle of things; run only when asked)
 - Website: `node tests/stress/web.js [part of a name]` (real app.js in several browsers, `SEEDS=1,2` picks the random runs). Android: `tests/stress/android.sh <test class path> [part of a name]`
   runs `PretendTest.kt`, the app's own code. Both talk to `tests/stress/pretend.js`, a pretend Supabase: it does not prove the real access rules. A rule of the real server that
-  matters (like one edit of a post or profile every 15 seconds) has to be written there too.
+  matters (one edit of a post every 15 seconds, ten changes of a profile a minute) has to be written there too.
+
+- Real server round (2026-12-31): the main website and Android scenarios and the access rules passed with three throwaway accounts (`lv...`, normal sign up, only those rows confirmed by SQL,
+  deleted through the app). The live database can differ from the SQL files in the repo: read the real function before relying on a file.
 
 ## Backend deploys
 - GitHub Actions `Deploy Supabase` (`.github/workflows/supabase.yml`) deploys edge functions when `supabase/**` changes.

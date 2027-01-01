@@ -108,6 +108,8 @@ Nothing in this file is secret: the repository is public.
   `totp/index.ts` and `second()` in `signin/index.ts`: a stranger typing wrong codes only closes the recovery door. SQL: `supabase/codes_and_pictures.sql`.
 - The Android app seals state.json, its copies, the saved accounts' copies and cache.json (`Vault.box...`, key in dk.bin, itself sealed by the key store). `Store.shut` = the key store did
   not answer: nothing is written or cleaned until the file was read. Photos and chat pictures in the app's private folder are not sealed.
+- Other apps can open MainActivity: what rings or answers a call needs `IncomingCall.open()`'s key, and shared files go through `fromOutside()` (2027-01-01). Every permission in the
+  manifest was checked and is used. The banned account's download counts wrong passwords per place (`supabase/ban_download.sql`).
 - The deploy workflow removes retired functions (the list in its step "Remove retired functions").
 - Typing signs go through `nook_typing` and each person only hears their own live lines (`supabase/live_channels.sql`).
 

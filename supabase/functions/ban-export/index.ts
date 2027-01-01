@@ -14,6 +14,15 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 }
 
+// wrong passwords are counted per place, so a stranger cannot use up the tries of the person whose data it is (see signin)
+async function place(req: Request): Promise<string> {
+  const fwd = (req.headers.get("x-forwarded-for") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const raw = fwd[fwd.length - 1];
+  if (!raw) return "none";
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("nook-ip|" + raw)));
+  return Array.from(d.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function listFolder(folder: string): Promise<string[]> {
   const out: string[] = [];
   for (let offset = 0; ; offset += 100) {
@@ -33,9 +42,10 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Bad request" }, 400);
   if (typeof body.email !== "string" || typeof body.password !== "string") return json({ error: "Enter your email and password" }, 400);
+  if (body.email.length > 254 || body.password.length > 200) return json({ error: "Wrong email or password, or there is no backup for this account." }, 401);
 
   const mixed = await pepper(admin, body.password);
-  const { data: chk, error: le } = await admin.rpc("nook_ban_check", { p_email: body.email.trim().toLowerCase(), p_password: mixed, p_alt: body.password });
+  const { data: chk, error: le } = await admin.rpc("nook_ban_check", { p_email: body.email.trim().toLowerCase(), p_password: mixed, p_alt: body.password, p_place: await place(req) });
   if (le) return json({ error: "Something went wrong. Try again later." }, 500);
   const res = Array.isArray(chk) ? chk[0] : chk;
   if (res && res.locked_until) return json({ error: "locked", until: new Date(res.locked_until).toISOString() }, 429);

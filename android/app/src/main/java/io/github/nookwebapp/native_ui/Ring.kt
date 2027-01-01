@@ -61,6 +61,17 @@ import org.json.JSONObject
 // Zenith calls: a push of the type call makes the phone ring for 30 seconds, like a normal call. Answer opens the app and starts the call
 // (he speaks first and says why he called), Decline stops the ringing.
 object IncomingCall {
+    // Other apps can open MainActivity too. What rings or answers turns the microphone on, so it is only obeyed with this key, made once on this
+    // phone and never shown to another app (kept, because a notification may be tapped after the app was closed).
+    private fun key(ctx: Context): String = synchronized(this) {
+        val p = ctx.getSharedPreferences("nook", 0)
+        p.getString("callkey", null) ?: java.math.BigInteger(160, java.security.SecureRandom()).toString(36).also { p.edit().putString("callkey", it).commit() }
+    }
+    fun open(ctx: Context, what: String, reason: String): Intent = Intent(ctx, MainActivity::class.java).putExtra("open", what).putExtra("reason", reason).putExtra("callkey", key(ctx))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    fun isCall(i: Intent?): Boolean = i?.getStringExtra("open").let { it == "answer" || it == "ring" }
+    fun isOurs(ctx: Context, i: Intent?): Boolean = isCall(i) && i?.getStringExtra("callkey") == key(ctx)
+
     private const val CH = "nook_ring"
     private const val ID = 9
 
@@ -75,7 +86,7 @@ object IncomingCall {
             })
         }
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val answer = PendingIntent.getActivity(ctx, 31, Intent(ctx, MainActivity::class.java).putExtra("open", "answer").putExtra("reason", reason).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
+        val answer = PendingIntent.getActivity(ctx, 31, open(ctx, "answer", reason), flags)
         val screen = PendingIntent.getActivity(ctx, 33, Intent(ctx, IncomingCallActivity::class.java).putExtra("reason", reason).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
         val decline = PendingIntent.getBroadcast(ctx, 32, Intent(ctx, CallReceiver::class.java).setAction("decline"), flags)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_call).setContentTitle("Zenith").setContentText("Zenith is calling")
@@ -137,7 +148,7 @@ class IncomingCallActivity : ComponentActivity() {
         val answer = {
             IncomingCall.clear(this)
             answerCover.value = true
-            startActivity(Intent(this, MainActivity::class.java).putExtra("open", "answer").putExtra("reason", reason).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            startActivity(IncomingCall.open(this, "answer", reason))
             finish()
         }
         val decline = { IncomingCall.clear(this); AppState.current?.declineCall(); finish() }
@@ -208,7 +219,7 @@ fun openRingOver(ctx: android.content.Context, reason: String) {
         val lp = android.view.WindowManager.LayoutParams(1, 1, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, android.graphics.PixelFormat.TRANSLUCENT)
         runCatching { wm.addView(v, lp) }
-        runCatching { ctx.startActivity(android.content.Intent(ctx, MainActivity::class.java).putExtra("open", "ring").putExtra("reason", reason).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
+        runCatching { ctx.startActivity(IncomingCall.open(ctx, "ring", reason)) }
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { wm.removeView(v) } }, 4000)
     }
 }

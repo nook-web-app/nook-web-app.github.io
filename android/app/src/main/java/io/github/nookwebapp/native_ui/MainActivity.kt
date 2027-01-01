@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent?.getStringExtra("open").let { it == "answer" || it == "ring" }) answerCover.value = true
+        if (IncomingCall.isOurs(this, intent)) answerCover.value = true
         enableEdgeToEdge()
         Photos.cacheDir = cacheDir
         // what this phone's video chips play (read once per phone and kept), for /media
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // before the app is built, boot picks the intent up
         setIntent(intent)
-        if (intent.getStringExtra("open").let { it == "answer" || it == "ring" }) answerCover.value = true
+        if (IncomingCall.isOurs(this, intent)) answerCover.value = true
         if (this::app.isInitialized) app.scope.launch { take(intent) }
     }
 
@@ -241,8 +241,9 @@ class MainActivity : ComponentActivity() {
     private suspend fun take(i: Intent?) {
         if (i == null) return
         i.getStringExtra("open")?.let { v ->
+            val stranger = IncomingCall.isCall(i) && !IncomingCall.isOurs(this, i)
             i.removeExtra("open")
-            if (!app.signedIn) return@let
+            if (!app.signedIn || stranger) return@let
             if (v == "ring") {
                 val back = !app.foreground
                 app.leave = { if (back) moveTaskToBack(true) }
@@ -297,7 +298,7 @@ class MainActivity : ComponentActivity() {
         setIntent(Intent())
         if (!app.signedIn) { app.say("Sign in first"); return }
         app.scope.launch {
-            val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.take(4).mapNotNull { Photos.intake(this@MainActivity, dir, it) } }
+            val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.filter { fromOutside(it, packageName) }.take(4).mapNotNull { Photos.intake(this@MainActivity, dir, it) } }
             if (text.isEmpty() && files.isEmpty()) return@launch
             val targets = runCatching { app.on.messageTargets() }.getOrDefault(emptyList())
             val compose = { if (app.canPost()) app.panels.add(Panel.Compose(files = files, text = text)) }
@@ -443,3 +444,8 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent.createChooser(i, null))
     }
 }
+
+// another app may only hand over its own files: never a path (it could point into Nook's private folder), and of Nook's own files only the
+// pictures made for sharing (somebody shares a post picture from Nook to Nook)
+internal fun fromOutside(u: android.net.Uri, pkg: String): Boolean = u.scheme == "content" &&
+    (u.authority?.substringAfterLast('@') != "$pkg.files" || (u.pathSegments.size == 2 && u.pathSegments[0] == "share" && u.pathSegments[1].endsWith(".png")))

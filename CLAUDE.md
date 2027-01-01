@@ -113,6 +113,11 @@ Nothing in this file is secret: the repository is public.
 - The deploy workflow removes retired functions (the list in its step "Remove retired functions").
 - Typing signs go through `nook_typing` and each person only hears their own live lines (`supabase/live_channels.sql`).
 
+## Downloaded files (the "Open" or "Download" of a /media card)
+- `MediaFind.kt`: `Finder` decides (address, code of the link in the file name, name and size, fingerprint, title), `PhoneGallery` asks the phone, `MediaDl` asks for the cards on screen
+  only, in the background. A gallery that does not answer is never a deleted file. `SavedTest.kt` is the stress test (a pretend gallery, random histories).
+- The media permission is asked once, only when a card that had a file (or is older than the installation) is about to be downloaded again.
+
 ## Gotchas
 - A tooling hook can refuse shell commands that touch `app.js` or contain the owner's email: use the Edit/Grep tools for those.
 - esbuild does not catch undefined names: type check Kotlin by building, TypeScript with `tsc` against stubs.

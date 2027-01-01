@@ -24,21 +24,52 @@ class MediaDl {
     fun exists(app: AppState, id: String): Boolean = app.s.chats.any { c -> c.msgs.any { it.id == id } }
     class St(val progress: Float, val saved: String?, val error: String?)
     val state = mutableStateMapOf<String, St>()
-    // a file is also remembered by its link (and its place in the post and its size), so the same link pasted again another day shows
-    // "Open" at once instead of being downloaded twice; a file deleted from the phone since then can be downloaded again
-    private fun linkKey(card: org.json.JSONObject?): String? = card?.optString("u")?.takeIf { it.isNotEmpty() }?.let { "L|" + MediaGrab.linkKey(it) + "|" + card.optInt("n") + "|" + card.optString("q") }
-    fun saved(ctx: android.content.Context, id: String, card: org.json.JSONObject? = null): String? {
-        val p = ctx.getSharedPreferences("mdl", 0)
-        val u = state[id]?.saved ?: p.getString(id, null) ?: linkKey(card)?.let { p.getString(it, null) } ?: return null
-        return u.takeIf { there(ctx, it) }
+    // what the storage said about the cards that were on the screen: the address of the file, or "" when it is not on this phone. Asked again when
+    // the app comes back to the front (the round moves on), since files may have been deleted or moved in the meantime
+    val found = mutableStateMapOf<String, String>()
+    var turn by mutableIntStateOf(0)
+        private set
+    private val asked = HashMap<String, Int>()
+    private val waiting = LinkedHashMap<String, Finder.Ask>()
+    private var round: kotlinx.coroutines.Job? = null
+    private var finder: Finder? = null
+    private fun finder(ctx: android.content.Context) = finder ?: Finder(ctx.getSharedPreferences("mdl", 0), PhoneGallery(ctx.applicationContext)).also { finder = it }
+
+    // answered at once, with no question to the storage
+    fun saved(ctx: android.content.Context, id: String, card: org.json.JSONObject): String? = state[id]?.saved ?: found[id]?.let { return it.ifEmpty { null } } ?: finder(ctx).remembered(id, card)
+
+    // the cards on the screen are checked together, a moment after they appear, away from the drawing thread; a gallery that does not answer is
+    // asked again a little later, and until then the card says what was remembered
+    fun check(ctx: android.content.Context, id: String, card: org.json.JSONObject, t: Long) {
+        if (asked[id] == turn || state[id] != null) return
+        asked[id] = turn
+        waiting[id] = Finder.Ask(id, card, t < installed(ctx))
+        if (round == null) round = scope.launch {
+            try {
+                var pause = 60L
+                while (waiting.isNotEmpty() && pause < 20_000) {
+                    kotlinx.coroutines.delay(pause)
+                    val now = waiting.values.toList()
+                    val got = find(ctx, now)
+                    got.forEach { (k, v) -> waiting.remove(k); if (state[k] == null) found[k] = v }
+                    pause = if (now.any { it.id in waiting }) maxOf(1000L, pause * 3) else 60L
+                }
+            } finally { round = null }
+        }
     }
-    // false once the file was deleted from the phone: its card offers the download again
-    private fun there(ctx: android.content.Context, uri: String): Boolean = try { ctx.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false }
-        catch (e: SecurityException) { true } catch (e: Exception) { false }
-    fun keep(ctx: android.content.Context, id: String, uri: String, card: org.json.JSONObject? = null) {
-        ctx.getSharedPreferences("mdl", 0).edit().putString(id, uri).apply { linkKey(card)?.let { putString(it, uri) } }.apply()
-    }
+    suspend fun find(ctx: android.content.Context, asks: List<Finder.Ask>): Map<String, String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { finder(ctx).run(asks) }.getOrDefault(emptyMap()) }
+    fun again() { turn++; state.keys.toList().forEach { k -> if (state[k]?.saved != null) state.remove(k)?.saved?.let { found[k] = it } } }
+    fun keep(ctx: android.content.Context, id: String, uri: String, card: org.json.JSONObject) = finder(ctx).keep(id, card, uri)
+
+    private var first = 0L
+    fun installed(ctx: android.content.Context): Long { if (first == 0L) first = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).firstInstallTime }.getOrDefault(1L); return first }
+    // Nook sees its own files without asking. After a new installation, or when the gallery made a copy of a file, they are not its own any more:
+    // then it asks once to look at the phone's media, at the moment a file is about to be downloaded a second time
+    fun shouldAsk(ctx: android.content.Context, id: String, card: org.json.JSONObject, t: Long): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 29 && !allowed(ctx) && !ctx.getSharedPreferences("mdl", 0).getBoolean("asked", false) && (t < installed(ctx) || finder(ctx).had(id, card) != null)
+    fun allowed(ctx: android.content.Context) = MEDIA_PERMS.any { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
 }
+val MEDIA_PERMS: Array<String> = if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_AUDIO) else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
 
 private fun clock(sec: Int) = if (sec <= 0) "" else if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
 
@@ -53,8 +84,10 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
     val card = m.mcard ?: return
     val shape = RoundedCornerShape(Rad.bubble)
     val st = app.mdl.state[m.id]
-    val saved = remember(m.id, st?.saved) { ctx?.let { app.mdl.saved(it, m.id, card) } }
-    val begun = remember(m.id, st?.error) { saved == null && ctx != null && MediaGrab.begun(ctx, card.optString("u"), card.optString("q"), card.optInt("n")) }
+    val told = app.mdl.found[m.id]
+    val saved = remember(m.id, st?.saved, told) { ctx?.let { app.mdl.saved(it, m.id, card) } }
+    LaunchedEffect(m.id, app.mdl.turn, st == null) { ctx?.let { app.mdl.check(it, m.id, card, m.t) } }
+    val begun = remember(m.id, st?.error, saved) { saved == null && ctx != null && MediaGrab.begun(ctx, card.optString("u"), card.optString("q"), card.optInt("n")) }
     val busy = st != null && st.saved == null && st.error == null
     val of = if (card.optInt("c") > 1) (card.optInt("n") + 1).toString() + "/" + card.optInt("c") else ""
     val meta = listOf(MediaGrab.siteName(card.optString("s"), card.optString("u")), of, clock(card.optInt("d")), MediaGrab.sizeText(card.optLong("z"))).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -81,10 +114,9 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
             }
             Pill(label, Btn.Pri, small = true, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 ctx ?: return@Pill
-                if (saved != null && st?.error == null) {
-                    if (app.mdl.saved(ctx, m.id, card) == null) { app.mdl.state[m.id] = MediaDl.St(0f, null, "That file is not on this phone anymore"); return@Pill }
-                    runCatching { openFile(ctx, Uri.parse(saved), if (card.optString("q") == "audio") "audio" else card.optString("k")) }.onFailure { app.say("It's in your gallery") }
-                } else {
+                val kind = if (card.optString("q") == "audio") "audio" else card.optString("k")
+                fun show(u: String) = runCatching { openFile(ctx, Uri.parse(u), kind) }.onFailure { app.say("It's in your gallery") }
+                fun download() {
                     app.mdl.state[m.id] = MediaDl.St(0f, null, null)
                     // the download belongs to the process, not to the screen: it goes on when the app is left or the screen is closed
                     val title = card.optString("t").ifEmpty { "Nook" }
@@ -107,6 +139,8 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                             app.mdl.keep(ctx, key, got.uri.toString(), card)
                             app.mdl.state[key] = MediaDl.St(1f, got.uri.toString(), null)
                             app.say(got.note ?: "Saved in your gallery")
+                            // its name, size and fingerprint are noted now, while it is surely there
+                            app.mdl.find(ctx, listOf(Finder.Ask(key, card)))
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             app.mdl.state.remove(key)
                         } catch (e: Exception) {
@@ -115,6 +149,23 @@ fun MediaCard(m: LMsg, onTap: () -> Unit = {}, onLong: () -> Unit = {}) {
                         } finally { Keep.clear(ctx, key); MediaDl.jobs.remove(key) }
                     }
                     MediaDl.jobs[key] = job
+                }
+                when {
+                    st?.error != null -> download()
+                    // the file is looked for once more at the tap: it may have been moved or deleted since the card was drawn
+                    saved != null -> MediaDl.scope.launch {
+                        val u = app.mdl.find(ctx, listOf(Finder.Ask(m.id, card, true)))[m.id]
+                        if (u == "") { app.mdl.state.remove(m.id); app.mdl.found[m.id] = ""; app.say("That file isn't on this phone anymore") }
+                        else { if (u != null && app.mdl.state[m.id] == null) app.mdl.found[m.id] = u; show(u ?: saved) }
+                    }
+                    app.mdl.shouldAsk(ctx, m.id, card, m.t) -> app.askMedia {
+                        app.mdl.again()
+                        MediaDl.scope.launch {
+                            val u = app.mdl.find(ctx, listOf(Finder.Ask(m.id, card, true)))[m.id]
+                            if (u.isNullOrEmpty()) download() else { app.mdl.found[m.id] = u; app.say("It was already on your phone"); show(u) }
+                        }
+                    }
+                    else -> download()
                 }
             }
             if (st?.error != null) T(st.error, Fs.xs, color = c.muted)

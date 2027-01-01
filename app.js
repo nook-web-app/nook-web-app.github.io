@@ -6037,6 +6037,8 @@ const LEGAL = {
       "Photos stay hidden until Aegis has checked them."]],
     ["Links", [
       "A link with a preview card is sent to a preview service. This includes links in messages."]],
+    ["Downloaded files", [
+      "Nook sees only the files it saved itself. If a downloaded file can no longer be found, it may ask once to look at your phone's media. It reads names, sizes and a small part of files that may match, and nothing leaves your phone."]],
     ["Age", [
       "Nook is for people 18 and older.",
       "An account that says it is under 18, or shows signs of it, is locked or banned.",
@@ -6095,7 +6097,7 @@ function legalV(c) {
   const doc = LEGAL[c.r];
   topEl.append(bar(backBtn(), ttl(doc.title)));
   if (!sbUser) navEl.hidden = true;
-  main.append(h("div", { class: "legal" }, h("p", { class: "upd" }, "Last updated 9 November 2026"), ...doc.body.map(sec => h("div", {}, h("h2", {}, sec[0]), h("ul", {}, ...sec[1].map(t => h("li", {}, t)))))));
+  main.append(h("div", { class: "legal" }, h("p", { class: "upd" }, "Last updated 1 January 2027"), ...doc.body.map(sec => h("div", {}, h("h2", {}, sec[0]), h("ul", {}, ...sec[1].map(t => h("li", {}, t)))))));
 }
 const legalLink = (r, label) => h("a", { role: "link", tabindex: "0", onclick: () => go({ r }), onkeydown: e => { if (e.key === "Enter") go({ r }); } }, label);
 

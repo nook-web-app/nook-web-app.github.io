@@ -1171,12 +1171,8 @@ object MediaGrab {
     }
 
     // ---- saving the file ----
-    private fun safeName(title: String, ext: String, site: String = ""): String {
-        val base = title.replace(Regex("[^\\p{L}\\p{N} _.-]+"), " ").replace(Regex("\\s+"), " ").trim().take(60).ifEmpty { "nook" }
-        // a file that came from X has an "x" in front of its name
-        val tag = if (site == "x") "x " else ""
-        return "$tag$base ${System.currentTimeMillis() % 100000}.$ext"
-    }
+    // the title (an "x" in front of it for a file from X), then the code of the link, so the file is known again by its name (see Finder)
+    private fun safeName(title: String, ext: String, site: String, code: String): String = Finder.base(title, site) + " " + code + "." + ext
 
     // a file in pieces with twelve connections at once: one connection to YouTube is slowed down by the site, pieces are not;
     // the pieces are written to their place in the file (see Pieces for what happens when one breaks off or is refused)
@@ -1374,7 +1370,7 @@ object MediaGrab {
         // the folder is named after the file, so a download that broke off (or whose app was closed) finds what it already has
         val mine = workName(url, q, index).takeIf { working.add(it) }
         val tmp = File(root, mine ?: ("d" + System.nanoTime())).apply { mkdirs() }
-        try { saveIn(ctx, url, q, folder, cover, tmp, pick, onProgress).also { runCatching { tmp.deleteRecursively() } } }
+        try { saveIn(ctx, url, q, Finder.code(url, index, q), folder, cover, tmp, pick, onProgress).also { runCatching { tmp.deleteRecursively() } } }
         catch (e: Throwable) {
             // stopped by the person, or a full phone: nothing is kept
             if (mine == null || e is kotlinx.coroutines.CancellationException || Wire.full(e) || !Partial.any(tmp)) runCatching { tmp.deleteRecursively() }
@@ -1386,7 +1382,7 @@ object MediaGrab {
     // whether a part of this file is already on the phone
     fun begun(ctx: Context, url: String, q: String, index: Int): Boolean = Partial.any(File(File(ctx.cacheDir, "media"), workName(url, q, index)))
 
-    private suspend fun saveIn(ctx: Context, url: String, q: String, folder: String, cover: String?, tmp: File, pick: Pair<Info, Src>, onProgress: (Float) -> Unit): Saved = withContext(Dispatchers.IO) {
+    private suspend fun saveIn(ctx: Context, url: String, q: String, code: String, folder: String, cover: String?, tmp: File, pick: Pair<Info, Src>, onProgress: (Float) -> Unit): Saved = withContext(Dispatchers.IO) {
         val item = Item(Info(pick.first.site, pick.first.title, pick.first.author, pick.first.thumb, pick.first.dur, pick.first.kind, sizeFor(pick.first, pick.second)), pick.second)
         val info = item.info; val first = item.src
         val made = File(tmp, "out." + (if (first.audio != null && first.webm) "webm" else "mp4"))
@@ -1446,7 +1442,7 @@ object MediaGrab {
                     extractAudio(part, out, webm)
                     ext = if (webm) "webm" else "m4a"; mime = if (webm) "audio/webm" else "audio/mp4"
                 }
-                val name = safeName(info.title, ext, info.site)
+                val name = safeName(info.title, ext, info.site, code)
                 val resolver = ctx.contentResolver
                 val result: Uri
                 val place = target("audio", folder)
@@ -1534,7 +1530,7 @@ object MediaGrab {
             val ext = sn?.first ?: file.extension.ifEmpty { src.ext }
             val mime = sn?.second ?: if (ext == "gif") "image/gif" else if (ext == "webm") "video/webm" else if (src.mime.startsWith("image/")) src.mime else "video/mp4"
             val image = mime.startsWith("image/")
-            val name = safeName(info.title, ext, info.site)
+            val name = safeName(info.title, ext, info.site, code)
             val resolver = ctx.contentResolver
             val result: Uri
             val place = target(if (image) "image" else "video", folder)

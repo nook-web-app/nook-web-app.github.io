@@ -239,6 +239,8 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
     var callChatId: String? = null
     // asks for the microphone and answers whether it was given; set by the activity
     var askMic: ((Boolean) -> Unit) -> Unit = { it(false) }
+    // asks once to look at the phone's media (to know a downloaded file again); the answer is waited for, whatever it is
+    var askMedia: (() -> Unit) -> Unit = { it() }
     fun openCall() { callCard = false; if (panels.none { it is Panel.Call }) panels.add(Panel.Call()) }
     // Zenith is calling: the call is made ready while the phone rings, so Answer is heard at once
     fun prewarmCall(reason: String) {

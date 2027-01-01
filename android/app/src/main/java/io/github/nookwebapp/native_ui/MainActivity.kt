@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
     }
 
     // the microphone, asked when the first call starts
+    private var mediaAnswer: (() -> Unit)? = null
+    private val mediaPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { mediaAnswer?.invoke(); mediaAnswer = null }
     private var micAnswer: ((Boolean) -> Unit)? = null
     private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> micAnswer?.invoke(ok); micAnswer = null }
 
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
         app.backup = { backup() }
         app.checkUpdate = { manual -> checkUpdate(manual) }
         app.askNotifs = { askNotifs() }
+        app.askMedia = { cb -> getSharedPreferences("mdl", 0).edit().putBoolean("asked", true).apply(); mediaAnswer = cb; mediaPerm.launch(MEDIA_PERMS) }
         app.askMic = { cb -> micAnswer = cb; micPerm.launch(Manifest.permission.RECORD_AUDIO) }
         app.shareFile = { f, type -> send(f, type) }
         app.onSignedIn = {
@@ -169,6 +172,8 @@ class MainActivity : ComponentActivity() {
         app.foreground = true
         // the kept connections are only dropped after a real break (a short trip to a picker keeps them warm)
         if (!was && System.currentTimeMillis() - bgAt > 60_000) Sb.dropConnections()
+        // files may have been deleted or moved while another app was open
+        if (!was) app.mdl.again()
         if (app.signedIn) { runCatching { app.importZenTexts() }; app.scope.launch { delay(2500); runCatching { app.on.zenPullTexts() } } }
         if (!was && app.signedIn) {
             // the feed no longer waits for the ban and notice checks: they run side by side

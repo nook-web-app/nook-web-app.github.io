@@ -1,4 +1,4 @@
--- Status: prepared and tested on a local database, NOT applied to the live one yet (waiting for the owner).
+-- Status: applied to the live database on 2027-01-01 and tested there with two throwaway accounts.
 -- A login that was ended ("This wasn't me", a password change, sign out) stops working at the database at once.
 -- Without this, the pass (JWT) a phone already holds keeps working until it runs out, up to an hour later.
 -- It runs before every request to the database API and looks up one row by its primary key.

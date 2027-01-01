@@ -27,7 +27,7 @@ begin
 end $$;
 revoke all on function public.nook_ban_check(text, text, text, text) from public, anon, authenticated;
 grant execute on function public.nook_ban_check(text, text, text, text) to service_role;
--- the older versions, used by nothing
-drop function if exists public.nook_ban_check(text, text);
-drop function if exists public.nook_ban_check(text, text, text);
-drop function if exists public.nook_ban_login(text, text);
+-- the older versions, used by nothing: nobody may call them any more
+revoke all on function public.nook_ban_check(text, text) from public, anon, authenticated, service_role;
+revoke all on function public.nook_ban_check(text, text, text) from public, anon, authenticated, service_role;
+revoke all on function public.nook_ban_login(text, text) from public, anon, authenticated, service_role;

@@ -48,8 +48,22 @@ function nookBusy() {
   if (layer.childElementCount) return true;
   return [...document.querySelectorAll("textarea, .cdock input")].some(x => x.type !== "file" && x.value.trim()) || !!document.querySelector(".cdock img");
 }
+// a login that was ended on another phone is refused by the database at once: the login is renewed one time, and when that is refused too
+// the sign in screen opens (SIGNED_OUT), instead of a screen full of errors
+let endedAt = 0;
+function loginEnded(r) {
+  if (r.status !== 401 || Date.now() - endedAt < 30000) return;
+  r.clone().json().then(j => {
+    if (!j || j.code !== "PT401" || Date.now() - endedAt < 30000) return;
+    endedAt = Date.now();
+    return sb.auth.refreshSession().then(({ error }) => {
+      // only a clear no from the login server signs out: bad wifi or a busy server changes nothing
+      if (error && [400, 401, 403].includes(error.status) && !switching && !leaving) return sb.auth.signOut({ scope: "local" });
+    });
+  }).catch(() => {});
+}
 function sbFetch(input, init) {
-  const f = (...a) => fetch(...a);
+  const f = (...a) => { const r = fetch(...a); r.then(loginEnded, () => {}); return r; };
   try {
     const method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") {
@@ -7760,25 +7774,17 @@ function dmBubble(m, mine, otherId) {
   return row;
 }
 const typeIn = new Map();
+// sendTyping(): the server passes the signal on, with the name of who really sent it, and only to a mutual follower (nook_typing)
 const typeOut = new Map();
 function sendTyping(otherId, on) {
   if (!sbUser || !otherId) return;
   let o = typeOut.get(otherId);
   if (!o) {
-    o = { ch: sb.channel("tp-" + otherId, { config: { private: true } }), ready: false, last: 0, sentOn: false };
+    if (!on) return;
+    o = { last: 0, sentOn: false, busy: Promise.resolve() };
     typeOut.set(otherId, o);
-    o.ch.subscribe(st => {
-      if (st === "SUBSCRIBED") o.ready = true;
-      // a channel this person may not join (not a chat partner, or the rule is missing) is dropped quietly and tried again later
-      else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED") { o.ready = false; clearTimeout(o.idle); if (typeOut.get(otherId) === o) { typeOut.delete(otherId); try { sb.removeChannel(o.ch); } catch (e) {} } }
-    });
-    // only a handful of partner channels are open at once
-    if (typeOut.size > 8) { const old = typeOut.keys().next().value; const oo = typeOut.get(old); if (oo && oo !== o) { typeOut.delete(old); clearTimeout(oo.idle); try { sb.removeChannel(oo.ch); } catch (e) {} } }
+    if (typeOut.size > 30) typeOut.delete(typeOut.keys().next().value);
   }
-  // a channel nobody typed on for a while is closed, so partners do not pile up as open channels
-  clearTimeout(o.idle);
-  o.idle = setTimeout(() => { if (typeOut.get(otherId) === o) typeOut.delete(otherId); try { sb.removeChannel(o.ch); } catch (e) {} }, 90000);
-  if (!o.ready) return;
   const now = Date.now();
   if (on) {
     if (now - o.last < 2000) return;
@@ -7789,9 +7795,10 @@ function sendTyping(otherId, on) {
     o.sentOn = false;
     o.last = 0;
   }
-  o.ch.send({ type: "broadcast", event: "typing", payload: { from: sbUser.id, on: !!on } });
+  // one after the other, so "stopped" never overtakes "typing"; one that waited too long on bad wifi is not worth sending
+  o.busy = o.busy.then(() => (Date.now() - now < 3000 ? sb.rpc("nook_typing", { p_to: otherId, p_on: !!on }) : null)).then(() => {}, () => {});
 }
-// typing signals travel on a channel anybody can join, so only people this person already chats with are believed
+// only people this person already chats with are shown as typing
 function peerKnown(id) {
   const hit = cacheRead("inbox:" + sbUser.id);
   return !!(hit && Array.isArray(hit.v) && hit.v.some(cv => cv && cv.other === id));
@@ -7801,8 +7808,8 @@ function onTyping(from, on) {
   if (!sbUser || !from || from === sbUser.id || typeof from !== "string" || !/^[0-9a-f-]{36}$/i.test(from) || !peerKnown(from)) return;
   // a sender that floods the channel, or a chat that is muted or hidden, is not shown
   const nowT = Date.now();
-  if (nowT - (typeSeen.get(from) || 0) < 400) return;
-  typeSeen.set(from, nowT);
+  if (on !== false && nowT - (typeSeen.get(from) || 0) < 400) return;
+  if (on !== false) typeSeen.set(from, nowT);
   if (typeSeen.size > 300) typeSeen.delete(typeSeen.keys().next().value);
   if (dmMuteSet.has(from) || dmHideSet.has(from)) return;
   clearTimeout(typeIn.get(from));

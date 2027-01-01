@@ -89,7 +89,7 @@ class DmState {
     val typingIn = HashMap<String, Long>()
     // true while that person is typing, so only the row of that person redraws
     val typingFlag = mutableStateMapOf<String, Boolean>()
-    val typeOut = HashMap<String, Pair<Rt.Ch, LongArray>>()
+    val typeOut = HashMap<String, TypeOut>()
     var rtChan: Rt.Ch? = null
     var delChan: Rt.Ch? = null
     var tpChan: Rt.Ch? = null
@@ -889,22 +889,21 @@ private fun Online.landed(l: LiveDm, tmp: DmMsg, saved: DmMsg, text: String) {
 
 // ---- typing ----
 
-// sendTyping(): typing signals go on the other person's private channel, at most every 2 s
+// sendTyping(): the server passes the signal on, with the name of who really sent it, and only to a mutual follower (nook_typing); at most every 2 s
+class TypeOut { var last = 0L; var sentOn = false; val line = kotlinx.coroutines.sync.Mutex() }
 fun Online.sendTyping(other: String, on: Boolean) {
-    val me = uid ?: return
-    var o = dm.typeOut[other]
-    if (o == null) {
-        val ch = Rt.channel("tp-$other", private = true)
-        o = ch to longArrayOf(0, 0, System.currentTimeMillis())
-        dm.typeOut[other] = o
-        ch.subscribe { st -> if (st != Rt.St.SUBSCRIBED) { if (dm.typeOut[other]?.first === ch) dm.typeOut.remove(other); Rt.remove(ch) } }
-        if (dm.typeOut.size > 8) dm.typeOut.keys.first().let { k -> if (k != other) dm.typeOut.remove(k)?.let { Rt.remove(it.first) } }
+    if (uid == null) return
+    val o = dm.typeOut[other] ?: if (!on) return else TypeOut().also {
+        if (dm.typeOut.size > 30) dm.typeOut.clear()
+        dm.typeOut[other] = it
     }
-    val st = o.second
-    st[2] = System.currentTimeMillis()
     val now = System.currentTimeMillis()
-    if (on) { if (now - st[0] < 2000) return; st[0] = now; st[1] = 1 } else { if (st[1] == 0L) return; st[1] = 0; st[0] = 0 }
-    o.first.send("typing", JSONObject().put("from", me).put("on", on))
+    if (on) { if (now - o.last < 2000) return; o.last = now; o.sentOn = true } else { if (!o.sentOn) return; o.sentOn = false; o.last = 0 }
+    // one after the other, so "stopped" never overtakes "typing"; one that waited too long on bad wifi is not worth sending
+    app.scope.launch {
+        o.line.lock()
+        try { if (System.currentTimeMillis() - now < 3000) runCatching { Sb.rpc("nook_typing", JSONObject().put("p_to", other).put("p_on", on)) } } finally { o.line.unlock() }
+    }
 }
 
 // onTyping(): only people this person already chats with are believed, and a sender that floods is not shown
@@ -914,8 +913,7 @@ fun Online.onTyping(from: String?, on: Boolean?) {
     if (from == null || from == me || !UUID_RE.matches(from)) return
     if ((dm.inbox ?: cachedInbox())?.any { it.other == from } != true) return
     val now = System.currentTimeMillis()
-    if (now - (typeSeen[from] ?: 0) < 400) return
-    typeSeen[from] = now
+    if (on != false) { if (now - (typeSeen[from] ?: 0) < 400) return; typeSeen[from] = now }
     if (dm.muteSet.containsKey(from) || from in dm.hideSet) return
     // an off signal hides the dots 1.6 s later, like the web app
     if (on == false) {

@@ -133,6 +133,16 @@ const T = {
     const pub = srv.table("accounts").find(a => a.id === s).public_key; ok([A, B].filter(d => d.pub === pub).length >= 1, "one device holds the account's key"); ok([A, B].filter(d => d.state === "open" && d.pub !== pub).length === 0, "none works on with another key (" + A.state + ", " + B.state + ")");
     if (A.state === "locked" || B.state === "locked") console.log("   note: the second device has to open the messages once");
   },
+  "typing shows to the friend and stops": async ok => {
+    const { srv, s, f, A, F } = await trio(); await A.chat(f); await F.chat(s);
+    await F.p.evaluate(s => cacheWrite("inbox:" + sbUser.id, [{ other: s }]), s); const sees = () => F.p.evaluate(s => typeIn.has(s), s);
+    await A.p.locator(".cdock textarea").first().pressSequentially("hel", { delay: 40 }); ok(await until(sees, 4000), "the friend sees it"); await A.p.locator(".cdock textarea").first().fill(""); ok(await until(async () => !(await sees()), 4000), "and it stops");
+  },
+  "a login ended on another phone": async ok => {
+    const { srv, A } = await solo(); const sid = await A.p.evaluate(async () => JSON.parse(atob((await sb.auth.getSession()).data.session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).session_id);
+    srv.ended = new Set([sid]); srv.noRenew = true; await A.p.evaluate(() => loadFeed()).catch(() => {});
+    ok(await until(() => A.p.evaluate(() => !sbUser && !document.querySelector(".cdock")).catch(() => false), 9000), "the phone is signed out by itself"); await wait(2500); ok(await A.p.evaluate(() => !sbUser && stack[stack.length - 1].r === "auth"), "and the sign in screen stays");
+  },
   "two tabs of the same browser": async ok => {
     const { srv, A } = await solo(); const p1 = A.p; await A.page(); const p2 = A.p; A.p = p1; await post(A, "tab one"); await wait(700); A.p = p2; await post(A, "tab two"); await wait(1500); await p1.close(); await p2.close(); await A.page();
     await A.p.evaluate(() => loadFeed()).catch(() => {}); ok(await until(async () => { const t = (await A.posts()).map(p => p.text); return t.includes("tab one") && t.includes("tab two"); }, 9000), "both posts are there after opening again"); const t = (await A.posts()).map(p => p.text); ok(new Set(t).size === t.length && srv.table("posts").length === 2, "none doubled (" + t.join() + ")");

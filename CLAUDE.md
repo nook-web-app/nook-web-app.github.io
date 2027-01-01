@@ -102,6 +102,10 @@ Nothing in this file is secret: the repository is public.
 - Server functions are called with `?forceFunctionRegion=ap-south-1` (next to the database): elsewhere a sign in took 5 to 8 seconds.
 - accounts INSERT is limited to id, username, display_name, bio, avatar, banner, banner_theme, public_key; `nook_email_key` is not callable by app users.
 
+- A login ended elsewhere ("This wasn't me", password change, sign out) is refused at once (2027-01-01): `supabase/session_alive.sql` (every data request, answer 401 PT401,
+  both apps then go to the sign in screen), `session_alive_2.sql` (messages, notifications, stored files, live messages). The undo lines are in the files.
+- Typing signs go through `nook_typing` and each person only hears their own live lines (`supabase/live_channels.sql`).
+
 ## Gotchas
 - A tooling hook can refuse shell commands that touch `app.js` or contain the owner's email: use the Edit/Grep tools for those.
 - esbuild does not catch undefined names: type check Kotlin by building, TypeScript with `tsc` against stubs.

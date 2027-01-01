@@ -34,6 +34,9 @@ class Pretend {
     try { me = JSON.parse(Buffer.from((H.authorization || "").split(" ")[1].split(".")[1], "base64url")).sub || null; } catch (e) {}
     const J = () => { try { return JSON.parse(body ? body.toString() : "null"); } catch (e) { return null; } };
     this.log.push(method + " " + p);
+    // a login ended on another phone (supabase/session_alive.sql)
+    if (me && this.ended && p.startsWith("/rest/v1/")) { let sid = null; try { sid = JSON.parse(Buffer.from(H.authorization.split(" ")[1].split(".")[1], "base64url")).session_id; } catch (e) {} if (this.ended.has(sid)) return out({ code: "PT401", details: null, hint: "Sign in again", message: "JWT session ended" }, 401); }
+    if (this.noRenew && p.startsWith("/auth/v1/token")) return out({ error: "invalid_grant", error_code: "refresh_token_not_found" }, 400);
     if (p.startsWith("/auth/v1/token")) { const id = String((J() || {}).refresh_token || "").split(".")[1]; return this.users.has(id) ? out(this.session(id)) : out({ error: "invalid_grant", error_code: "refresh_token_not_found" }, 400); }
     if (p.startsWith("/auth/v1/user")) return me ? out(this.session(me).user) : out({ msg: "no session" }, 401);
     if (p.startsWith("/auth/v1/")) return out({});
@@ -55,6 +58,11 @@ class Pretend {
 
   rpc(fn, a, me) {
     if (fn === "my_age_verified") return true;
+    if (fn === "nook_typing") {
+      const f = this.table("follows"), to = a.p_to, has = (x, y) => f.some(r => r.follower_id === x && r.followee_id === y);
+      if (me && to !== me && has(me, to) && has(to, me)) this.cast("tp-" + to, "typing", { from: me, on: !!a.p_on });
+      return null;
+    }
     if (fn === "dm_inbox") {
       const last = new Map(), un = new Map();
       this.table("messages").forEach(m => { const o = m.sender_id === me ? m.recipient_id : m.recipient_id === me ? m.sender_id : null; if (!o) return; last.set(o, m); if (m.recipient_id === me && !m.read_at) un.set(o, (un.get(o) || 0) + 1); });

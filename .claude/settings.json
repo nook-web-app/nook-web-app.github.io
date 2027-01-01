@@ -50,28 +50,6 @@
       "mcp__GoDaddy__domains_suggest"
     ]
   },
-  "hooks": {
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/duet-timer.sh\" start"
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/duet-timer.sh\" stop"
-          }
-        ]
-      }
-    ]
-  },
   "env": {
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "35"
   }

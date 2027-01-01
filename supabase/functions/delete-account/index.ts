@@ -29,6 +29,18 @@ Deno.serve(async (req) => {
     if (del.error) return json({ error: "could not delete login" }, 500);
     return json({ ok: true });
   }
+  // the second step, like a password change: a code from the authenticator app or the email (asked and checked by the signin function).
+  // Without it an unlocked or stolen phone could delete the account. Any answer but a clear yes stops here.
+  const body = await req.json().catch(() => ({}));
+  const code = body && typeof body.code === "string" ? body.code.slice(0, 20) : "";
+  const r = await fetch(Deno.env.get("SUPABASE_URL")! + "/functions/v1/signin", {
+    method: "POST",
+    headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "prove", code }),
+    signal: AbortSignal.timeout(25000),
+  }).catch(() => null);
+  const proof = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok || proof.ok !== true) return json(proof && proof.error ? proof : { error: "server" }, r && !r.ok ? r.status : 500);
   const hide = await admin.rpc("nook_schedule_delete_user", { p_user: id });
   if (hide.error) return json({ error: "could not delete the account" }, 500);
   // every other phone is signed out too

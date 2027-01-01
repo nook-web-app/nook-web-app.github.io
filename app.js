@@ -3366,7 +3366,8 @@ function settingsV() {
   main.append(sec("Danger zone"));
   main.append(h("div", { class: "group" }, row(ic("trash", 22), "Delete account", "Deleted after 30 days", () => {
     const doDelete = async () => {
-      const r = await callFn("delete-account");
+      const r = await withCode("delete-account", {});
+      if (!r) return "Not deleted. It needs the code";
       if (!r.ok) return failText(r, "Could not delete the account. Try again");
       await pushDetach().catch(() => {});
       await wipeLocal();

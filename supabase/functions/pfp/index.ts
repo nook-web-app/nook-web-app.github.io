@@ -8,6 +8,9 @@ const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { a
 const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const MAX = 3 * 1024 * 1024;
 
+// a picture that may not be shown (a banned, held or deleted account, or one not checked yet): one grey dot, so an old email shows a
+// plain circle instead of a broken picture
+const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPo6p8BAANYAbKMazHIAAAAAElFTkSuQmCC"), (c) => c.charCodeAt(0));
 function none(status = 404): Response { return new Response(null, { status, headers: { "Cache-Control": "public, max-age=300" } }); }
 
 Deno.serve(async (req) => {
@@ -16,6 +19,7 @@ Deno.serve(async (req) => {
   if (!/^[0-9a-f]{36}$/.test(k)) return none();
   const { data, error } = await admin.rpc("nook_pfp_by_key", { p_key: k });
   if (error || typeof data !== "string" || !data) return none();
+  if (data === "hidden") return new Response(req.method === "HEAD" ? null : GREY, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" } });
   let bytes: Uint8Array | null = null, type = "";
   const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(data);
   if (m) {
@@ -37,5 +41,5 @@ Deno.serve(async (req) => {
     bytes = buf;
   }
   if (!bytes || !TYPES.includes(type)) return none();
-  return new Response(req.method === "HEAD" ? null : bytes, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" } });
+  return new Response(req.method === "HEAD" ? null : bytes, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" } });
 });

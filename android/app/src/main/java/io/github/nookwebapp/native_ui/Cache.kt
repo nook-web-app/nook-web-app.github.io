@@ -24,7 +24,9 @@ object Cache {
         disk.clear()
         runCatching {
             if (!f.exists()) return@runCatching
-            val j = JSONObject(String(f.readBytes()))
+            // a plain file of an older version is sealed at the next write, which follows at once
+            if (!Vault.isBoxed(f)) dirty = true
+            val j = JSONObject(Vault.boxRead(f.parentFile!!, f)!!)
             j.keys().forEach { k -> j.optJSONObject(k)?.let { o -> disk[k] = Hit(o.opt("v"), o.optLong("t")) } }
         }
     }
@@ -64,6 +66,6 @@ object Cache {
         val j = JSONObject()
         copy.forEach { (k, h) -> j.put(k, JSONObject().put("v", h.v ?: JSONObject.NULL).put("t", h.t)) }
         val txt = j.toString()
-        runCatching { val tmp = File(f.parentFile, f.name + ".tmp"); tmp.writeText(txt); tmp.renameTo(f) }
+        if (!Vault.boxWrite(f.parentFile!!, f, txt)) synchronized(lock) { dirty = true }
     }
 }

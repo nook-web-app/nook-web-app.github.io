@@ -67,5 +67,59 @@ object Vault {
         tmp.renameTo(f)
     }
 
+    // ---- the box: everything else the app saves (posts, notes, drafts, lists, chats, the cache) ----
+    // These files are large and written often, and the key store is slow with large data, so they are sealed with a key of their own, which is
+    // itself sealed by the key store (dk.bin). A file starts with 2; anything else is a plain file from an older version and is still read.
+    private var boxDir: File? = null
+    private var boxKey: SecretKey? = null
+
+    @Synchronized private fun boxKey(dir: File): SecretKey? {
+        boxKey?.let { if (boxDir == dir) return it }
+        val f = File(dir, "dk.bin")
+        var raw: ByteArray? = null
+        if (f.exists()) {
+            try {
+                val b = f.readBytes()
+                raw = if (b[0].toInt() == 0) b.copyOfRange(1, b.size) else {
+                    val k = key ?: return null
+                    Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, b, 1, 12)); doFinal(b, 13, b.size - 13) }
+                }
+            } catch (e: javax.crypto.AEADBadTagException) {
+                // the key store really has another key now: what was sealed before cannot be read by anybody, so a new box starts
+                raw = null
+            } catch (e: Exception) { return null } // the key store did not answer: that is not "no key", it is asked again later
+        }
+        if (raw == null || raw.size != 32) {
+            raw = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            val sealed = runCatching { seal(raw) }.getOrNull() ?: return null
+            val tmp = File(dir, "dk.bin.tmp")
+            // on the disk for certain before anything is sealed with it
+            val ok = runCatching { java.io.FileOutputStream(tmp).use { o -> o.write(sealed); o.fd.sync() }; tmp.renameTo(f) }.getOrDefault(false)
+            if (!ok) return null
+        }
+        return javax.crypto.spec.SecretKeySpec(raw, "AES").also { boxKey = it; boxDir = dir }
+    }
+
+    fun boxReady(dir: File): Boolean = boxKey(dir) != null
+    fun isBoxed(f: File): Boolean = runCatching { f.inputStream().use { it.read() } == 2 }.getOrDefault(false)
+
+    // the file is replaced in one step, so a crash never leaves half of it; false when nothing was written (never the plain text instead)
+    fun boxWrite(dir: File, f: File, text: String, tmpName: String = f.name + ".tmp"): Boolean = runCatching {
+        val k = boxKey(dir) ?: return false
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, k) }
+        val body = c.doFinal(text.toByteArray())
+        val tmp = File(f.parentFile, tmpName)
+        tmp.outputStream().use { o -> o.write(2); o.write(c.iv); o.write(body) }
+        tmp.renameTo(f).also { if (!it) tmp.delete() }
+    }.getOrDefault(false)
+
+    // null when the file is not there, is damaged, or its key cannot be had now (boxReady tells which)
+    fun boxRead(dir: File, f: File): String? = runCatching {
+        val b = f.readBytes()
+        if (b.isEmpty() || b[0].toInt() != 2) return String(b)
+        val k = boxKey(dir) ?: return null
+        String(Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, b, 1, 12)); doFinal(b, 13, b.size - 13) })
+    }.getOrNull()
+
     fun read(f: File): String? = if (!f.exists()) null else runCatching { f.readBytes() }.getOrNull()?.let { open(it) }?.let { String(it) }
 }

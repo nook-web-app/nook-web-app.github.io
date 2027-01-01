@@ -392,7 +392,7 @@ class AppState(val store: Store = Store(null), start: Route? = null) {
         val txt = runCatching { store.toJson().toString() }.getOrNull() ?: return
         val then = afterSave.toList(); afterSave.clear()
         saveIo.launch {
-            val ok = runCatching { store.filesDir?.let { d -> java.io.File(d, "state.json.tmp").apply { writeText(txt) }.renameTo(java.io.File(d, "state.json")) } ?: true }.getOrDefault(false)
+            val ok = store.write(txt)
             if (ok) then.forEach { it() } else if (then.isNotEmpty()) scope.launch { afterSave.addAll(0, then) }
         }
     }

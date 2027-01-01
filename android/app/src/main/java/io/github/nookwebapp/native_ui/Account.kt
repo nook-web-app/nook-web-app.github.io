@@ -60,7 +60,9 @@ fun Online.forgetAccount(id: String, keepSnap: Boolean = false) {
     putList(acctList().filter { it.id != id })
     if (!keepSnap) snapFile(id)?.delete()
 }
-fun Online.saveSnap(id: String) { snapFile(id)?.writeText(s.toJson().toString()) }
+fun Online.saveSnap(id: String) { val d = dir() ?: return; snapFile(id)?.let { Vault.boxWrite(d, it, s.toJson().toString()) } }
+// the saved copy of an account on this phone; null when there is none or it cannot be read
+private fun Online.snap(id: String): JSONObject? = dir()?.let { d -> snapFile(id)?.takeIf { it.exists() }?.let { f -> runCatching { JSONObject(Vault.boxRead(d, f)!!) }.getOrNull() } }
 
 // "a page reload": everything this account had open is let go and the checks of boot() run again for whoever is signed in
 var switching = false
@@ -118,10 +120,12 @@ suspend fun Online.boot() {
         Sb.signOut(); me = null; s.signedIn = false; app.root(Route.Auth); return
     }
     // what is saved on this phone belongs to the account that used it last
+    // the saved file could not be opened when the app started (the key store was not ready): it is tried again before anything replaces it
+    if (s.shut) s.load()
     if (s.localUid != u.id) {
-        val snap = snapFile(u.id)?.takeIf { it.exists() }
+        val snap = snap(u.id)
         when {
-            snap != null -> runCatching { s.fromJson(JSONObject(snap.readText())) }
+            snap != null -> runCatching { s.fromJson(snap) }
             s.localUid == null && (s.posts.isNotEmpty() || s.chats.isNotEmpty()) -> {
                 // data made before the app went online stays on this phone, but is never posted by itself
                 s.posts.forEach { if (it.remote == null) it.noRetry = true }
@@ -351,8 +355,8 @@ suspend fun Online.enterAccount(e: SavedAcct): String {
         val l = acctList(); l.firstOrNull { it.id == e.id }?.rt = ss.refresh; putList(l)
         Rt.removeAll()
         Sb.useSession(ss)
-        val snap = snapFile(e.id)?.takeIf { it.exists() }
-        if (snap != null) runCatching { s.fromJson(JSONObject(snap.readText())) } else {
+        val snap = snap(e.id)
+        if (snap != null) runCatching { s.fromJson(snap) } else {
             s.wipe(); s.profile.handle = e.username.ifEmpty { s.profile.handle }; s.profile.name = e.name.ifEmpty { e.username }; s.profile.avatar = e.avatar
         }
         s.localUid = e.id; s.signedIn = true; app.persist()
@@ -664,7 +668,7 @@ suspend fun Online.checkDeleteLogin(email: String, pw: String): String? {
 
 // delete-account: the account is hidden and kept for 30 days; the phone is cleared
 suspend fun Online.deleteAccount(): String? {
-    val r = Sb.fn("delete-account")
+    val r = withCode("delete-account", JSONObject()) ?: return "Not deleted. It needs the code"
     if (!r.ok) return failText(r, "Couldn't delete the account, try again")
     runCatching { pushDetach() }
     dropMyKeys()

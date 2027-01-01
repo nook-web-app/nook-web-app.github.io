@@ -56,6 +56,7 @@ class BasketTest {
     @Before fun setup() {
         BadNet.start(); BadNet.reset(10)
         Dispatchers.setMain(Executors.newSingleThreadExecutor().asCoroutineDispatcher())
+        Vault.plainForTests = true
         app = AppState(Store(java.nio.file.Files.createTempDirectory("nook").toFile())).also { AppState.current = it; it.ctx = ctx }
         chat = LChat("c1", "Notes", 1L); app.store.chats.add(chat)
         MediaWaits.batches.clear()
@@ -97,7 +98,7 @@ class BasketTest {
         // at every moment, what is written to the phone holds every link
         val t = System.nanoTime()
         while (Wire.since(t) < 6_000 && LinkBasket.get(ctx).isNotEmpty()) {
-            val left = LinkBasket.get(ctx); val file = java.io.File(app.store.filesDir, "state.json").let { if (it.exists()) it.readText().replace("\\/", "/") else "" }
+            val left = LinkBasket.get(ctx); val file = java.io.File(app.store.filesDir, "state.json").let { if (it.exists()) (Vault.boxRead(app.store.filesDir!!, it) ?: "").replace("\\/", "/") else "" }
             all.forEach { l -> assertTrue("$l is lost when the app closes now", l in left || "\"u\":\"$l\"" in file) }
             Thread.sleep(5)
         }

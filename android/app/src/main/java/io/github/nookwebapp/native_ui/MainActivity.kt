@@ -422,13 +422,15 @@ class MainActivity : ComponentActivity() {
     // Download backup: everything on this phone (the state file and the photos) in one zip, handed to the share sheet
     private fun backup() {
         app.store.save()
+        // the file on the phone is sealed; the backup is for the person, so it holds the readable text
+        val state = app.store.toJson().toString()
         app.say("Preparing backup...")
         Thread {
             val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
             val out = File(File(cacheDir, "share").apply { mkdirs() }, "nook-backup-$day.zip")
             runCatching {
                 ZipOutputStream(out.outputStream()).use { z ->
-                    File(filesDir, "state.json").takeIf { it.exists() }?.let { z.putNextEntry(ZipEntry("nook.json")); it.inputStream().use { s -> s.copyTo(z) }; z.closeEntry() }
+                    z.putNextEntry(ZipEntry("nook.json")); z.write(state.toByteArray()); z.closeEntry()
                     app.store.mediaDir?.listFiles()?.forEach { f -> z.putNextEntry(ZipEntry("media/" + f.name)); f.inputStream().use { s -> s.copyTo(z) }; z.closeEntry() }
                 }
             }.onSuccess { runOnUiThread { send(out, "application/zip") } }.onFailure { runOnUiThread { app.say("Couldn't make the backup") } }

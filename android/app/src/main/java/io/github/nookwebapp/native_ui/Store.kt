@@ -198,19 +198,37 @@ class Store(private val dir: File?) {
         return n
     }
 
+    // the saved file is there but its key could not be had (the key store did not answer): nothing is written over it until it was read
+    @Volatile var shut = false
+        private set
+
     fun load() {
-        val f = dir?.let { File(it, "state.json") } ?: return
-        if (!f.exists()) return
-        val j = try { JSONObject(f.readText()) } catch (e: Exception) {
+        val d = dir ?: return
+        val f = File(d, "state.json")
+        if (!f.exists()) { shut = false; return }
+        if (Vault.isBoxed(f) && !Vault.boxReady(d)) { shut = true; return }
+        shut = false
+        val plain = !Vault.isBoxed(f)
+        read(d, f)
+        // files an older version saved as plain text are sealed once; the plain copies go only after the sealed one is in place
+        if (plain && runCatching { JSONObject(f.readText()) }.isSuccess && Vault.boxRead(d, f)?.let { Vault.boxWrite(d, f, it) } == true) {
+            runCatching { f.copyTo(File(d, "state.json.bak"), true) }
+            listOf("state.json.bad", "state.json.tmp", "state.save.tmp").forEach { n -> runCatching { File(d, n).delete() } }
+        }
+        File(d, "snaps").listFiles()?.forEach { s -> if (s.name.endsWith(".json") && !Vault.isBoxed(s)) Vault.boxRead(d, s)?.let { Vault.boxWrite(d, s, it) } }
+    }
+
+    private fun read(d: File, f: File) {
+        val j = try { JSONObject(Vault.boxRead(d, f)!!) } catch (e: Exception) {
             // a file that cannot be read is kept aside, never written over by the next save
             runCatching { f.copyTo(File(f.parentFile, "state.json.bad"), true) }
             val bak = File(f.parentFile, "state.json.bak")
-            val b = runCatching { JSONObject(bak.readText()) }.getOrNull() ?: return
+            val b = runCatching { JSONObject(Vault.boxRead(d, bak)!!) }.getOrNull() ?: return
             fromJson(b); return
         }
         // a copy that parses but cannot be read falls back to the last good one
         if (runCatching { fromJson(j) }.isFailure) {
-            val b = runCatching { JSONObject(File(f.parentFile, "state.json.bak").readText()) }.getOrNull() ?: return
+            val b = runCatching { JSONObject(Vault.boxRead(d, File(d, "state.json.bak"))!!) }.getOrNull() ?: return
             runCatching { fromJson(b) }
             return
         }
@@ -265,12 +283,12 @@ class Store(private val dir: File?) {
 
     // written to a new file first and then moved over the old one, so a crash in the middle never leaves half a file
     fun save() {
-        val d = dir ?: return
-        val txt = toJson().toString()
         // its own temp name: AppState.writeState uses state.json.tmp on another thread
-        val tmp = File(d, "state.save.tmp")
-        tmp.writeText(txt)
-        if (!tmp.renameTo(File(d, "state.json"))) tmp.delete()
+        write(toJson().toString(), "state.save.tmp")
+    }
+    fun write(txt: String, tmpName: String = "state.json.tmp"): Boolean {
+        val d = dir ?: return true
+        return !shut && Vault.boxWrite(d, File(d, "state.json"), txt, tmpName)
     }
 
     fun toJson(): JSONObject {
@@ -316,11 +334,14 @@ class Store(private val dir: File?) {
         Photos.cacheDir?.let { listOf("dm", "share").forEach { d -> runCatching { File(it, d).deleteRecursively() } } }
         // the plain copies kept from before (a backup of the last good state, a copy of an unreadable one) go too
         dir?.let { d -> listOf("state.json.bak", "state.json.bad").forEach { n -> runCatching { File(d, n).delete() } } }
+        shut = false
         save()
     }
 
     // photos no post, chat or profile points at any more are removed from storage
     fun sweepMedia() {
+        // nothing was read, so nothing looks used: every photo would be taken for a leftover
+        if (shut) return
         val used = HashSet<String>()
         posts.toList().forEach { used.addAll(it.imgs) }
         chats.toList().forEach { c -> c.msgs.toList().forEach { used.addAll(it.imgs) } }

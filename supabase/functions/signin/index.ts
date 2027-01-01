@@ -118,7 +118,7 @@ Deno.serve(async (req) => {
       const got = await proveOld(tEmail, password, ip);
       if (got instanceof Response) return got;
       // the linked account's own second step too, like any sign in
-      const step = await second(got.access_token, { id: target, email: tEmail }, code, true);
+      const step = await second(got.access_token, { id: target, email: tEmail }, code, ip);
       if (step) { await dropLogin(got.access_token); return step; }
       return json({ session: { access_token: got.access_token, refresh_token: got.refresh_token } });
     }
@@ -221,7 +221,7 @@ Deno.serve(async (req) => {
       skip = at > 0 && Date.now() - at < 3600_000;
     }
     if (!skip) {
-      const step = await second(res.access_token, { id: uid, email }, code, true);
+      const step = await second(res.access_token, { id: uid, email }, code, ip);
       if (step) { await dropLogin(res.access_token); return step; }
     }
     if (!acc && au) {
@@ -258,9 +258,12 @@ function mask(e: string): string {
 // The second step, after the password (or on its own for a signed in device): the 6 digit code of the authenticator app when the account
 // has one, else a code sent by email (the login server's reauthentication code, checked by nook_code_check). Without a code the email code
 // is sent and the app is told what to ask for; null means the step is passed. A device that passed it in the last 10 minutes is not asked
-// again (login = a sign in being made, which never counts as passed before).
-async function second(jwt: string, user: { id: string; email?: string }, code: string, login = false): Promise<Response | null> {
+// again (from = the place of a sign in being made, which never counts as passed before). Wrong codes are counted per place for a sign in
+// and per login for a signed in phone, each with a looser count for the account: whoever knows the password and types wrong codes on
+// purpose cannot lock the phones that are signed in, nor the owner's own place.
+async function second(jwt: string, user: { id: string; email?: string }, code: string, from = ""): Promise<Response | null> {
   const sid = String(claimsOf(jwt).session_id || "");
+  const login = from !== "";
   if (!login && sid) {
     const { data: s } = await admin.from("nook_stepup").select("until").eq("session_id", sid).eq("user_id", user.id).maybeSingle();
     if (s && Date.parse(String(s.until)) > Date.now()) return null;
@@ -276,17 +279,20 @@ async function second(jwt: string, user: { id: string; email?: string }, code: s
     if (!r.ok) { console.error("signin reauthenticate", r.status, (await r.text()).slice(0, 200)); return json({ error: "server" }, 500); }
     return json({ error: "need_code", via, to, sent: true }, 400);
   }
-  const key = "c:" + user.id;
-  const g = await admin.rpc("nook_login_gate", { p_key: key, p_max: 5 });
-  if (g.error) return json({ error: "server" }, 500);
-  if (g.data) return json({ error: "locked", until: iso(g.data) }, 429);
+  const near = { p_key: "c:" + user.id + "|" + (login ? from : sid), p_max: 5, p_first: 15, p_cap: 2880 };
+  const wide = { p_key: (login ? "cw:" : "cs:") + user.id, p_max: login ? 20 : 40, p_first: 15, p_cap: 360 };
+  for (const k of [near, wide]) {
+    const g = await admin.rpc("nook_login_gate", k);
+    if (g.error) return json({ error: "server" }, 500);
+    if (g.data) return json({ error: "locked", until: iso(g.data) }, 429);
+  }
   let ok = false;
   if (app) {
     // the authenticator function checks it (its own lock, and a code is used up once)
     const r = await fetch(URL_ + "/functions/v1/totp", {
       method: "POST",
       headers: { "apikey": Deno.env.get("SUPABASE_ANON_KEY")!, "Authorization": "Bearer " + jwt, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "confirm", code }),
+      body: JSON.stringify({ action: "confirm", code, door: login ? "login" : "" }),
     });
     const j = await r.json().catch(() => ({}));
     ok = r.ok && j.ok === true && j.enabled === true;
@@ -297,12 +303,12 @@ async function second(jwt: string, user: { id: string; email?: string }, code: s
     ok = c.data === "ok";
   }
   if (!ok) {
-    const f = await admin.rpc("nook_login_fail", { p_key: key, p_max: 5 });
+    const [f] = await Promise.all([admin.rpc("nook_login_fail", near), admin.rpc("nook_login_fail", wide)]);
     const row = Array.isArray(f.data) ? f.data[0] : f.data;
     if (row && row.locked_until) return json({ error: "locked", until: iso(row.locked_until) }, 429);
     return json({ error: "wrong_code", via, to, left: Math.max(0, 5 - (row ? row.used : 5)) }, 400);
   }
-  await admin.rpc("nook_login_ok", { p_key: key });
+  await Promise.all([admin.rpc("nook_login_ok", { p_key: near.p_key }), admin.rpc("nook_login_ok", { p_key: wide.p_key })]);
   if (!login && sid) await admin.from("nook_stepup").upsert({ session_id: sid, user_id: user.id, until: new Date(Date.now() + 10 * 60_000).toISOString() });
   return null;
 }

@@ -9,9 +9,31 @@ const cors = {
 };
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const STEP = 30;
-const MAX_FAILS = 5;
-const LOCK_MINUTES = 15;
-const GENERIC = "Wrong code, or too many tries. Wait 15 minutes and try again.";
+const GENERIC = "Wrong code, or too many tries. Wait a while and try again.";
+
+// Wrong codes are counted per door, so a stranger who types wrong codes on purpose cannot shut the real owner out:
+// - not signed in (recover, reset): 5 tries from one place, 30 from everywhere; only that door closes, never the one of a signed in phone
+// - a sign in being made (asked by the signin function, which counts per place itself): 60, a door of its own
+// - a signed in phone: 5 per login, 40 for the account
+type Count = [key: string, max: number, first: number, cap: number];
+// the last x-forwarded-for entry is the one the proxy added (see signin); only a fingerprint of it is kept
+async function place(req: Request): Promise<string> {
+  const fwd = (req.headers.get("x-forwarded-for") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const raw = fwd[fwd.length - 1];
+  if (!raw) return "";
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("nook-ip|" + raw)));
+  return Array.from(d.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function outside(req: Request, id: string): Promise<Count[]> {
+  const at = await place(req);
+  return [...(at ? [["r1:" + id + "|" + at, 5, 45, 2880] as Count] : []), ["r2:" + id, 30, 45, 360]];
+}
+function inside(jwt: string, id: string, login: boolean): Count[] {
+  if (login) return [["tl:" + id, 60, 15, 360]];
+  let sid = "";
+  try { const b = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); sid = String(JSON.parse(atob(b + "=".repeat((4 - (b.length % 4)) % 4))).session_id || ""); } catch { /* only the account count is used */ }
+  return [...(sid ? [["ts:" + id + "|" + sid, 5, 15, 360] as Count] : []), ["tw:" + id, 40, 15, 360]];
+}
 
 // seed encryption at rest: "enc1:" + base64(iv + AES-GCM ciphertext), key derived from the env TOTP_ENC_KEY.
 // With TOTP_ENC_KEY set (required in production) every new seed is encrypted; plain seeds from before are still read and are re-encrypted on first use.
@@ -122,14 +144,17 @@ async function getRow(id: string): Promise<Row | null> {
   return row;
 }
 
-function lockedNow(row: Row): boolean {
-  return !!row.locked_until && Date.parse(row.locked_until) > Date.now();
+// every try is counted before the code is looked at, one by one in the database, so many guesses sent at once still hit the lock
+async function attempt(door: Count[]): Promise<boolean> {
+  for (const [p_key, p_max, p_first, p_cap] of door) {
+    const g = await admin.rpc("nook_login_gate", { p_key, p_max, p_first, p_cap });
+    if (g.error || g.data) return false;
+  }
+  return true;
 }
-
-// every try is counted before the code is looked at, in one database step, so many guesses sent at once still hit the lock
-async function attempt(row: Row): Promise<boolean> {
-  const { data } = await admin.rpc("nook_totp_attempt", { p_user: row.user_id });
-  return data === true;
+// a right code clears the counts of its own door
+async function passed(door: Count[]): Promise<void> {
+  await Promise.all(door.map(([p_key]) => admin.rpc("nook_login_ok", { p_key })));
 }
 
 // a code is used up by one request only; false means another request already used it
@@ -165,12 +190,14 @@ Deno.serve(async (req) => {
     const found = await admin.rpc("nook_find_user", { ident });
     const id = typeof found.data === "string" ? found.data : null;
     const row = id ? await getRow(id) : null;
-    if (!row || !row.enabled || !(await attempt(row))) {
+    const door = id ? await outside(req, id) : [];
+    if (!row || !row.enabled || !(await attempt(door))) {
       await check("AAAAAAAAAAAAAAAA", code, null);
       return json({ error: GENERIC }, 400);
     }
     const hit = await check(row.secret, code, row.last_counter);
     if (hit == null || !(await claim(row, hit))) return json({ error: GENERIC }, 400);
+    await passed(door);
     // the database refuses a password change that Nook did not allow just now (nook_pw_change_guard)
     await admin.rpc("nook_pw_ticket", { p_user: row.user_id });
     const upd = await admin.auth.admin.updateUserById(row.user_id, { password: await pepper(admin, password) });
@@ -198,9 +225,11 @@ Deno.serve(async (req) => {
         const trow = await getRow(id);
         if (trow && trow.enabled) {
           const rc = cleanCode(body.code);
-          if (!validCode(rc) || !(await attempt(trow))) return;
+          const door = await outside(req, id);
+          if (!validCode(rc) || !(await attempt(door))) return;
           const rhit = await check(trow.secret, rc, trow.last_counter);
           if (rhit == null || !(await claim(trow, rhit))) return;
+          await passed(door);
         }
         const { data } = await admin.auth.admin.getUserById(id);
         const email = data && data.user ? data.user.email : null;
@@ -254,13 +283,15 @@ Deno.serve(async (req) => {
   }
 
   const code = cleanCode(body.code);
+  const door = inside((req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""), user.id, action === "confirm" && body.door === "login");
   // a code is checked and used up, nothing changes (the app asks for it before it hands out the account's data)
   if (action === "confirm") {
     if (!row || !row.enabled) return json({ ok: true, enabled: false });
     if (!validCode(code)) return json({ error: "Enter the 6 digit code." }, 400);
-    if (!(await attempt(row))) return json({ error: GENERIC }, 400);
+    if (!(await attempt(door))) return json({ error: GENERIC }, 400);
     const hit = await check(row.secret, code, row.last_counter);
     if (hit == null || !(await claim(row, hit, false))) return json({ error: "That code is wrong." }, 400);
+    await passed(door);
     return json({ ok: true, enabled: true });
   }
   if (action === "enable" || action === "disable") {
@@ -268,9 +299,10 @@ Deno.serve(async (req) => {
     if (action === "enable" && row.enabled) return json({ ok: true });
     if (action === "disable" && !row.enabled) return json({ ok: true });
     if (!validCode(code)) return json({ error: "Enter the 6 digit code." }, 400);
-    if (!(await attempt(row))) return json({ error: GENERIC }, 400);
+    if (!(await attempt(door))) return json({ error: GENERIC }, 400);
     const hit = await check(row.secret, code, row.last_counter);
     if (hit == null || !(await claim(row, hit, action === "enable"))) return json({ error: "That code is wrong." }, 400);
+    await passed(door);
     if (action === "enable") return json({ ok: true });
     const del = await admin.from("totp_secrets").delete().eq("user_id", user.id);
     if (del.error) return json({ error: "Could not turn it off. Try again." }, 500);

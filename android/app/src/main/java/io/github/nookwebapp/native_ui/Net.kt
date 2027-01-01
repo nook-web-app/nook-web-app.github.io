@@ -105,6 +105,8 @@ object Sb {
         .addInterceptor { chain ->
             // what changes something on the server is counted while it is on its way: an update of the app waits for it
             if (chain.request().method == "GET" || chain.request().method == "HEAD") return@addInterceptor chain.proceed(chain.request())
+            // a typing sign is not work an update has to wait for
+            if (chain.request().url.encodedPath.endsWith("/rpc/nook_typing")) return@addInterceptor chain.proceed(chain.request())
             writing.incrementAndGet()
             try { chain.proceed(chain.request()) } finally { writing.decrementAndGet() }
         }.build()

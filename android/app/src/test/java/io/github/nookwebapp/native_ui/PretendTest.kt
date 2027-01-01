@@ -41,7 +41,7 @@ class PretendTest {
     private class Phone(val dir: File, val app: AppState)
     private fun phone(dir: File = java.nio.file.Files.createTempDirectory("nook").toFile()): Phone { val st = Store(dir); st.load(); return Phone(dir, AppState(st).also { AppState.current = it }) }
     // the app is closed and opened again, as an update does it. What the old one still had under way goes with it
-    private suspend fun reopen(p: Phone): Phone { p.app.saveNow(); delay(300); p.app.scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.cancel() }; return phone(p.dir) }
+    private suspend fun reopen(p: Phone): Phone { Vault.boxReady(p.dir); p.app.saveNow(); delay(300); p.app.scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.cancel() }; return phone(p.dir) }
     private fun login(name: String): Session { val s = Session.of(ask("/user", JSONObject().put("name", name)))!!; Sb.useSession(s); return s }
     private fun pic(p: Phone, n: Int): String = File(File(p.dir, "media").apply { mkdirs() }, "pic$n.jpg").apply { writeBytes(byteArrayOf(-1, -40, -1, -32) + ByteArray(4000) { (it * n).toByte() }) }.absolutePath.also { Photos.noteSize(it, 40, 30) }
     // a moving picture is stored as it is (nothing can be drawn off the phone)

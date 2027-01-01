@@ -205,8 +205,10 @@ class Store(private val dir: File?) {
     fun load() {
         val d = dir ?: return
         val f = File(d, "state.json")
+        // the key is fetched now, on the thread that reads the files, so the first save (maybe as the app closes) does not wait for it
+        val ready = Vault.boxReady(d)
         if (!f.exists()) { shut = false; return }
-        if (Vault.isBoxed(f) && !Vault.boxReady(d)) { shut = true; return }
+        if (Vault.isBoxed(f) && !ready) { shut = true; return }
         shut = false
         val plain = !Vault.isBoxed(f)
         read(d, f)

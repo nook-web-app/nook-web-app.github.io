@@ -66,6 +66,8 @@ function sbFetch(input, init) {
   const f = (...a) => { const r = fetch(...a); r.then(loginEnded, () => {}); return r; };
   try {
     const method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+    // a typing sign changes nothing that is read, and an update does not wait for it
+    if (typeof input === "string" && input.endsWith("/rpc/nook_typing")) return f(input, init);
     if (method !== "GET" && method !== "HEAD") {
       // cleared when the write starts and again when it ends, so a read that began while it ran cannot be joined by one that starts after it
       sbInflight.clear();

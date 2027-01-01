@@ -104,6 +104,11 @@ Nothing in this file is secret: the repository is public.
 
 - A login ended elsewhere ("This wasn't me", password change, sign out) is refused at once (2027-01-01): `supabase/session_alive.sql` (every data request, answer 401 PT401,
   both apps then go to the sign in screen), `session_alive_2.sql` (messages, notifications, stored files, live messages). The undo lines are in the files.
+- Deleting an account needs the second step (2027-01-01, `delete-account` asks the signin function). Wrong codes are counted per door (place, login, account), see the top of
+  `totp/index.ts` and `second()` in `signin/index.ts`: a stranger typing wrong codes only closes the recovery door. SQL: `supabase/codes_and_pictures.sql`.
+- The Android app seals state.json, its copies, the saved accounts' copies and cache.json (`Vault.box...`, key in dk.bin, itself sealed by the key store). `Store.shut` = the key store did
+  not answer: nothing is written or cleaned until the file was read. Photos and chat pictures in the app's private folder are not sealed.
+- The deploy workflow removes retired functions (the list in its step "Remove retired functions").
 - Typing signs go through `nook_typing` and each person only hears their own live lines (`supabase/live_channels.sql`).
 
 ## Gotchas

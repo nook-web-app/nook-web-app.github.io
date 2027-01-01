@@ -1,4 +1,4 @@
--- Status: tested on a local database, NOT applied to the live one yet.
+-- Status: applied to the live database on 2027-01-01 and tested there (19 checks) with two throwaway accounts.
 -- The same for chat photos and live messages, which do not pass through the database API (see session_alive.sql): the photo store asks the
 -- access rules on every request, and the live connection asks them for every message with the login that listens.
 -- Restrictive: these only ever take away, the rules that decide who may see what stay as they are. A fault in the check lets things go on.
